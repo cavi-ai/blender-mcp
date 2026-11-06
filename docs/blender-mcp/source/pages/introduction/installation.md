@@ -4,7 +4,7 @@
 
 - macOS or Linux. Windows is not part of the tested surface.
 - Blender 5.2.3 LTS. Other releases may work, but native checks target 5.2.3.
-- Python 3.15 or newer.
+- Python 3.11+ for the published PyPI package, or 3.15+ for the current source checkout.
 - [`uv`](https://docs.astral.sh/uv/) to install the server.
 - Node.js 22 or newer, only for MCP evaluation.
 
@@ -15,6 +15,11 @@ uv tool install cavi-blender-mcp
 ```
 
 This installs the `cavi-blender-mcp` entry point on your `PATH`.
+
+The [PyPI package](https://pypi.org/project/cavi-blender-mcp/) and
+[GitHub releases](https://github.com/cavi-ai/blender-mcp/releases) have separate
+version histories. This guide describes current source behavior; check the
+selected package's metadata and version before following a version-specific example.
 
 ## Start Blender with the bridge
 

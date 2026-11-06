@@ -9,10 +9,23 @@ MCP 0.12.0 and Painter 12.2.0 on macOS. Blender exported nine case mesh objects
 as a 69,644-byte FBX. Painter opened that exact export path and reported two
 texture sets: `CaviStudioPainted_A` and `CaviHardware_A`.
 
-[![The utility case's two assigned material names and nine mesh objects](utility-case-material-handoff-poster.png)](utility-case-material-handoff.mp4)
+<table>
+  <tr>
+    <td width="50%"><img src="utility-case-roughness-018-x.png" alt="Green utility case with painted roughness 0.18, rendered in Blender using Painter exports" width="100%"></td>
+    <td width="50%"><img src="utility-case-roughness-068-x.png" alt="The same utility case with painted roughness 0.68 under the same Blender lighting" width="100%"></td>
+  </tr>
+  <tr><td align="center">Painted roughness 0.18</td><td align="center">Painted roughness 0.68</td></tr>
+</table>
 
-[Watch the 30-second edited walkthrough](utility-case-material-handoff.mp4).
-Its material view is a Blender render; the labels report actual MCP readbacks.
+Blender views of actual Painter exports. Camera, lighting and framing are unchanged;
+only the painted roughness map changes. These are material renders, not Painter UI.
+
+The [material-layout diagram](utility-case-material-handoff-poster.png) labels
+the nine meshes and two assigned materials. It is a secondary guide to the layout.
+
+The versions above describe the captured handoff. They are not a claim that the
+latest GitHub release and current source expose identical behavior; choose the
+[installation channel](../../README.md#install) that supports your intended task.
 
 ## Inputs and observed result
 

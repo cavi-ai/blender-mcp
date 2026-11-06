@@ -2,21 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Local-first MCP tools for Blender scene inspection, mesh editing, previews and
-game asset export. The server publishes 20 tools over stdio and sends every
-operation to a bridge that runs on Blender's main thread.
-
-`scene_info` and `runtime status` report the loaded bridge's protocol and source
-fingerprint. Status exits nonzero when the native implementation differs from
-the installed server. Preserve the active project and edit ownership before
-refreshing an outdated bridge; updating the MCP process alone does not reload it.
-
-The server type, failure contract and schema compaction come from
-[`cavi-mcp-core`](https://github.com/cavi-ai/mcp-core), shared with the other CAVI MCP servers.
-
-Everything runs on the local machine. The bridge binds only to IPv4 loopback and
-requires a random session token. There is no arbitrary Python tool, telemetry,
-external asset download or remote inference.
+Inspect scenes, edit meshes and export game assets from Blender through local
+MCP tools. Start with one prop and trace its materials into Painter below.
 
 ## Try one material handoff
 
@@ -24,15 +11,30 @@ Inspect a utility case's material assignments, export its nine mesh objects,
 and check the two texture sets that Painter actually receives. The example
 includes the original mesh, exported maps and reproduction steps.
 
-[![One utility case, nine mesh objects and two assigned material names](examples/material-texture-sets/utility-case-material-handoff-poster.png)](examples/material-texture-sets/utility-case-material-handoff.mp4)
+<table>
+  <tr>
+    <td width="50%"><img src="examples/material-texture-sets/utility-case-roughness-018-x.png" alt="Green utility case with painted roughness 0.18, rendered in Blender using Painter exports" width="100%"></td>
+    <td width="50%"><img src="examples/material-texture-sets/utility-case-roughness-068-x.png" alt="The same utility case with painted roughness 0.68 under the same Blender lighting" width="100%"></td>
+  </tr>
+  <tr><td align="center">Painted roughness 0.18</td><td align="center">Painted roughness 0.68</td></tr>
+</table>
 
-[Watch the 30-second edited handoff](examples/material-texture-sets/utility-case-material-handoff.mp4)
-or [count the assigned materials](examples/material-texture-sets/README.md).
+Blender views of actual Painter exports. Camera, lighting and framing are unchanged;
+only the painted roughness map changes. These are material renders, not Painter UI.
+
+[Trace the nine-mesh, two-material handoff](examples/material-texture-sets/README.md).
 
 ## Install
 
-Requirements: Python 3.15 or newer, [`uv`](https://docs.astral.sh/uv/), and
-Blender. Native checks target Blender 5.2.3 LTS.
+Use [`uv`](https://docs.astral.sh/uv/) and your own Blender installation. Native
+checks target Blender 5.2.3 LTS on macOS/Linux.
+
+| Install channel | Python requirement | Documentation |
+| --- | --- | --- |
+| Published [PyPI package](https://pypi.org/project/cavi-blender-mcp/) | 3.11+ | Check the selected package version; the GitHub release series is separate |
+| Current source checkout | 3.15+ | This README and the [source installation guide](docs/blender-mcp/source/pages/introduction/installation.md) |
+
+Install the published package:
 
 ```bash
 uv tool install cavi-blender-mcp
@@ -160,6 +162,23 @@ lives in this repository.
   [Limits](docs/blender-mcp/source/pages/reference/limits.md)
 - [Security model](docs/blender-mcp/source/pages/security/model.md)
 - [Troubleshooting](docs/blender-mcp/source/pages/guides/troubleshooting.md)
+
+## Runtime checks
+
+The server publishes 20 tools over stdio and sends each operation to a bridge
+that runs on Blender's main thread.
+
+`scene_info` and `runtime status` report the loaded bridge's protocol and source
+fingerprint. Status exits nonzero when the native implementation differs from
+the installed server. Preserve the active project and edit ownership before
+refreshing an outdated bridge; updating the MCP process alone does not reload it.
+
+The server type, failure contract and schema compaction come from
+[`cavi-mcp-core`](https://github.com/cavi-ai/mcp-core), shared with the other CAVI MCP servers.
+
+Everything runs on the local machine. The bridge binds only to IPv4 loopback and
+requires a random session token. There is no arbitrary Python tool, telemetry,
+external asset download or remote inference.
 
 ## Configuration
 
