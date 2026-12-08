@@ -8,9 +8,11 @@ permissions: {}
 
 jobs:
   publish:
+    # Release assets and the cavi-home dispatch still use the GitHub CLI.
+    if: vars.RELEASE_AUTOMATION == 'true'
     permissions:
       contents: write
-    runs-on: ubuntu-latest
+    runs-on: linux-x64
     steps:
       - name: Check out release source
         uses: actions/checkout@v7
