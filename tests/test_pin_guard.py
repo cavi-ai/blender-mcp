@@ -109,7 +109,7 @@ class PinGuardTests(unittest.TestCase):
     def test_dependency_range_and_other_jobs_pass(self):
         def update():
             self.edit("pyproject.toml", '"anyio>=4.5,<5"', '"anyio>=4.6,<5"')
-            self.edit(".github/workflows/checks.yml", "timeout-minutes: 20", "timeout-minutes: 25")
+            self.edit(".github/workflows/checks.yml", "timeout-minutes: 45", "timeout-minutes: 50")
         result = self.pull_request(update)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
