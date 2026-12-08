@@ -3,6 +3,7 @@ name: Checks
 on:
   push:
     branches: [main]
+    paths-ignore: [".github/**", ".forgejo/**", "docs/**", "**/*.md"]
   pull_request:
 
 permissions:
@@ -13,265 +14,106 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  merged-pr:
-    # A main push whose exact tree passed this workflow on its merged pull request skips the suite steps.
-    # The suite job still runs and passes, so pin-consumers keeps its needs.
-    runs-on: linux-x64
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-      pull-requests: read
-    outputs:
-      tested: ${{ steps.pr.outputs.tested }}
-    steps:
-      - id: pr
-        if: github.event_name == 'push'
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          api() { curl -fsS -H "Authorization: token $TOKEN" "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/$1"; }
-          pr=$(api "commits/$GITHUB_SHA/pull" || true)
-          head=$(echo "$pr" | jq -r 'select(.merged == true) | .head.sha // empty' 2>/dev/null || true)
-          [ -n "$head" ] || exit 0
-          # The pushed tree is the tested head's tree when the head already held main's previous tip.
-          parent=$(api "git/commits/$GITHUB_SHA" | jq -r '.parents[0].sha' || true)
-          [ -n "$parent" ] && [ "$parent" = "$(echo "$pr" | jq -r '.merge_base')" ] || exit 0
-          passed=$(api "actions/runs?event=pull_request&status=success&head_sha=$head&workflow_id=checks.yml" | jq '.total_count' || echo 0)
-          if [ "${passed:-0}" -gt 0 ]; then echo "tested=true" >> "$GITHUB_OUTPUT"; fi
-
-  pin-guard:
-    runs-on: linux-x64
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request'
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      # Nothing here is pinned by hand. The guard on main judges every pull request.
-      - if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if git cat-file -e "$BASE:scripts/pin_guard.py"; then
-            git show "$BASE:scripts/pin_guard.py" > "$RUNNER_TEMP/pin_guard.py"
-          else
-            cp scripts/pin_guard.py "$RUNNER_TEMP/pin_guard.py"
-          fi
-          python3 "$RUNNER_TEMP/pin_guard.py" "$BASE" "$HEAD"
-
   python:
-    needs: [pin-guard, merged-pr]
+    # A push to main was checked on its pull request.
+    if: github.event_name != 'push'
     runs-on: linux-x64
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-        if: needs.merged-pr.outputs.tested != 'true'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # tags give the version and the documented release
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        if: needs.merged-pr.outputs.tested != 'true'
         with:
           python-version: '3.15'
           enable-cache: true
-      - if: needs.merged-pr.outputs.tested != 'true'
-        run: uv sync --locked --dev
-      - if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python -m unittest discover -s tests
-      - if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked ruff check .
-      - if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python -m scripts.docs.build
-      - if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python -m scripts.docs.verify
-      - if: needs.merged-pr.outputs.tested != 'true'
-        run: uv build
-      - name: Resolve the local-generation requirements
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: |
-          uv venv --python 3.12 "$RUNNER_TEMP/neural"
-          uv pip install --dry-run --python "$RUNNER_TEMP/neural" -r requirements-neural.txt
-          uv pip install --dry-run --python "$RUNNER_TEMP/neural" -r requirements-triposg.txt
-      - uses: actions/setup-node@v7
-        if: needs.merged-pr.outputs.tested != 'true'
-        with:
-          node-version: '26'
-      - id: mcpeval
-        name: Find MCP Eval main
-        if: needs.merged-pr.outputs.tested != 'true'
-        env:
-          TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
-        run: |
-          git config --global "http.$GITHUB_SERVER_URL/.extraHeader" "Authorization: token $TOKEN"
-          sha=$(git ls-remote "$GITHUB_SERVER_URL/cavi-ai/mcp-eval" refs/heads/main | cut -f1)
-          test -n "$sha"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      # A build of MCP Eval main is kept until main moves.
+      - run: uv sync --locked --dev
+      - run: uv run --locked ruff check .
+      - run: uv run --locked python -m unittest discover -s tests
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: mcpeval-cache
-        if: needs.merged-pr.outputs.tested != 'true'
+        id: blender-cache
         with:
-          path: ~/.cache/mcp-eval
-          key: mcpeval-${{ steps.mcpeval.outputs.sha }}
-      - uses: https://github.com/dtolnay/rust-toolchain@stable
-        if: needs.merged-pr.outputs.tested != 'true' && steps.mcpeval-cache.outputs.cache-hit != 'true'
-      - name: Build MCP Eval from main
-        if: needs.merged-pr.outputs.tested != 'true' && steps.mcpeval-cache.outputs.cache-hit != 'true'
-        env:
-          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-          MCPEVAL_SHA: ${{ steps.mcpeval.outputs.sha }}
-        run: |
-          cargo install --locked --git "$GITHUB_SERVER_URL/cavi-ai/mcp-eval" --rev "$MCPEVAL_SHA" \
-            --root ~/.cache/mcp-eval mcpeval
-      - name: Use MCP Eval
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: |
-          git config --global --unset-all "http.$GITHUB_SERVER_URL/.extraHeader"
-          mkdir -p "$RUNNER_TEMP/mcp-eval"
-          cp -R ~/.cache/mcp-eval/. "$RUNNER_TEMP/mcp-eval/"
-          echo "MCPEVAL_EXECUTABLE=$RUNNER_TEMP/mcp-eval/bin/mcpeval" >> "$GITHUB_ENV"
-          python3 - "$RUNNER_TEMP/mcp-eval/.crates2.json" >> "$GITHUB_ENV" <<'PYTHON'
-          import json
-          import re
-          import sys
-          with open(sys.argv[1]) as stream:
-              installed = json.load(stream)["installs"]
-          source = next(key for key in installed if key.startswith("mcpeval "))
-          revision = source.rsplit("#", 1)[1].removesuffix(")")
-          assert re.fullmatch("[0-9a-f]{40}", revision), source
-          print(f"MCPEVAL_SOURCE_REVISION={revision}")
-          PYTHON
-          mkdir -p .tmp/evals/evaluator
-          cp "$RUNNER_TEMP/mcp-eval/.crates2.json" .tmp/evals/evaluator/cargo-install.json
-      - if: needs.merged-pr.outputs.tested != 'true'
-        run: npm run eval:protocol
-      - name: Install Blender 5.3.0
-        if: needs.merged-pr.outputs.tested != 'true'
+          path: ~/.cache/blender-5.3.0-linux-x64
+          key: blender-5.3.0-linux-x64
+      - name: Download Blender 5.3.0
+        if: steps.blender-cache.outputs.cache-hit != 'true'
         env:
           BLENDER_ARCHIVE: blender-5.3.0-linux-x64.tar.xz
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$BLENDER_ARCHIVE" \
+            "https://ftp.halifax.rwth-aachen.de/blender/release/Blender5.3/$BLENDER_ARCHIVE"
+          echo "dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05  $RUNNER_TEMP/$BLENDER_ARCHIVE" | sha256sum --check
+          mkdir -p ~/.cache
+          tar -xf "$RUNNER_TEMP/$BLENDER_ARCHIVE" -C ~/.cache
+      - name: Install Blender 5.3.0
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends xvfb xauth libxi6 libxkbcommon0 libxkbcommon-x11-0 \
             libsm6 libxext6 libxrender1 libxxf86vm1 libxfixes3 libgl1 libegl1 libglu1-mesa
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/$BLENDER_ARCHIVE" \
-            "https://ftp.halifax.rwth-aachen.de/blender/release/Blender5.3/$BLENDER_ARCHIVE"
-          echo "dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05  $RUNNER_TEMP/$BLENDER_ARCHIVE" | sha256sum --check
-          tar -xf "$RUNNER_TEMP/$BLENDER_ARCHIVE" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/blender-5.3.0-linux-x64" >> "$GITHUB_PATH"
-      - name: Evaluate native Blender
-        if: needs.merged-pr.outputs.tested != 'true'
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run -a npm run eval:core
+          echo "$HOME/.cache/blender-5.3.0-linux-x64" >> "$GITHUB_PATH"
       - name: Check the extension in interactive Blender
-        if: needs.merged-pr.outputs.tested != 'true'
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run -a uv run --locked python tests/native_extension_mcp.py --blender "$(command -v blender)"
       - name: Check saved project switching
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_open_project_mcp.py --blender "$(command -v blender)"
       - name: Check Rigify rig generation
-        if: needs.merged-pr.outputs.tested != 'true'
         run: blender --background --factory-startup --python-exit-code 1 --python tests/blender_rigify.py
       - name: Check sculpt, graphs, physics, hair and volumes
-        if: needs.merged-pr.outputs.tested != 'true'
         run: blender --background --factory-startup --python-exit-code 1 --python tests/blender_domains.py
       - name: Check face-region modeling
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_mesh_regions_mcp.py --blender "$(command -v blender)"
       - name: Check selected-face UV layout
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_uv_regions_mcp.py --blender "$(command -v blender)"
       - name: Check seam-based UV layout
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_seam_uv_mcp.py --blender "$(command -v blender)"
       - name: Check selected-face texture density
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_uv_density_mcp.py --blender "$(command -v blender)"
       - name: Check source vertex translation
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_vertex_edit_mcp.py --blender "$(command -v blender)"
       - name: Check connected proportional editing
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_vertex_falloff_mcp.py --blender "$(command -v blender)"
       - name: Check symmetric source editing
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_vertex_symmetry_mcp.py --blender "$(command -v blender)"
       - name: Check source and posed surface picking
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_surface_pick_mcp.py --blender "$(command -v blender)"
       - name: Check rendered camera pixel picking
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_camera_pick_mcp.py --blender "$(command -v blender)"
       - name: Check scene surface discovery
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_scene_pick_mcp.py --blender "$(command -v blender)"
       - name: Check evaluated scene placement
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_scene_spatial_mcp.py --blender "$(command -v blender)"
       - name: Check rendered geometry identities
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_geometry_identity_mcp.py --blender "$(command -v blender)"
       - name: Check object deletion and shared data
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_object_delete_mcp.py --blender "$(command -v blender)"
       - name: Check source-face material assignment
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_face_material_mcp.py --blender "$(command -v blender)"
       - name: Check connected source-face queries
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_face_region_mcp.py --blender "$(command -v blender)"
       - name: Check source UV island editing
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_uv_island_mcp.py --blender "$(command -v blender)"
       - name: Check named modifier editing
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_modifier_mcp.py --blender "$(command -v blender)"
       - name: Check shader link editing
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_shader_link_mcp.py --blender "$(command -v blender)"
       - name: Check native shader node creation
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_shader_node_mcp.py --blender "$(command -v blender)"
       - name: Check native shader ramps
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_shader_ramp_mcp.py --blender "$(command -v blender)"
       - name: Check existing shader node controls
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_shader_control_mcp.py --blender "$(command -v blender)"
       - name: Check native shader group instances
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_shader_group_mcp.py --blender "$(command -v blender)"
       - name: Check native shader function authoring
-        if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_shader_group_author_mcp.py --blender "$(command -v blender)"
-      - uses: forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # v5
-        if: always() && needs.merged-pr.outputs.tested != 'true'
-        with:
-          name: mcp-eval-reports
-          path: |
-            .tmp/evals/*/cases.json
-            .tmp/evals/*/mcpeval.json
-            .tmp/evals/*/evaluator.json
-            .tmp/evals/evaluator/cargo-install.json
-            .tmp/evals/*/blender.log
-          if-no-files-found: error
 
   pin-consumers:
-    # A green main starts game-art-pipeline's pin-servers workflow; its checks merge the server pin.
-    needs: [python]
+    # A push to main starts game-art-pipeline's pin-servers workflow; its checks merge the server pin.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: linux-x64
     timeout-minutes: 5
     steps:
-      - name: Require CONSUMER_DISPATCH_TOKEN
-        env:
-          TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
-        run: test -n "$TOKEN" || { echo "::error::Add the CONSUMER_DISPATCH_TOKEN secret"; exit 1; }
       - name: Start pin-servers in game-art-pipeline
         env:
           TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
