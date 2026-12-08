@@ -16,8 +16,8 @@ jobs:
   merged-pr:
     # A main push whose exact tree passed this workflow on its merged pull request skips the suite steps.
     # The suite job still runs and passes, so pin-consumers keeps its needs.
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
+    runs-on: linux-x64
+    timeout-minutes: 5
     permissions:
       actions: read
       contents: read
@@ -39,8 +39,8 @@ jobs:
           if [ "$passed" -gt 0 ]; then echo "tested=true" >> "$GITHUB_OUTPUT"; fi
 
   pin-guard:
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
+    runs-on: linux-x64
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -228,67 +228,19 @@ jobs:
           if-no-files-found: error
 
   pin-consumers:
-    # A green main opens the server pin pull request in game-art-pipeline, checks it here and merges it.
+    # A green main starts game-art-pipeline's pin-servers workflow; its checks merge the server pin.
     needs: [python]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    concurrency:
-      group: pin-consumers
-      cancel-in-progress: false
-    env:
-      # Fine-grained token: contents read on the server repos; contents and pull requests write on the consumer.
-      GH_TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
+    runs-on: linux-x64
+    timeout-minutes: 5
     steps:
       - name: Require CONSUMER_DISPATCH_TOKEN
-        run: test -n "$GH_TOKEN" || { echo "::error::Add the CONSUMER_DISPATCH_TOKEN repository secret"; exit 1; }
-      - uses: actions/checkout@v7
-        with:
-          repository: cavi-ai/game-art-pipeline
-          token: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
-          submodules: true
-          fetch-depth: 0
-      - uses: astral-sh/setup-uv@v7
-        with:
-          python-version: '3.15'
-      - name: Server access for uv
-        run: git config --global url."https://x-access-token:${GH_TOKEN}@github.com/cavi-ai/".insteadOf "https://github.com/cavi-ai/"
-      - id: sync
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 scripts/servers.py sync > "$RUNNER_TEMP/sync.json"
-          cat "$RUNNER_TEMP/sync.json"
-          if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["changed"] else 1)' "$RUNNER_TEMP/sync.json"; then
-            key=$(git submodule status | awk '{gsub(/^[-+U]/, "", $1); print substr($1, 1, 7)}' | paste -sd- -)
-            echo "branch=bot/pin-servers-$key" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Check the pinned consumer
-        if: steps.sync.outputs.branch
-        run: |
-          uv sync --locked --dev
-          uv run --locked ruff check scripts tests skills
-          for suite in tests skills/blender-unity-assets/scripts skills/unity-hdrp/scripts; do
-            uv run --locked python -m unittest discover -s "$suite" || exit 1
-          done
-      - name: Propose and merge the pin
-        if: steps.sync.outputs.branch
         env:
-          BRANCH: ${{ steps.sync.outputs.branch }}
-        run: |
-          body=$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1]))["moved"]; print("\n".join("- %s %s -> %s" % (r, (v["from"] or "new")[:7], v["to"][:7]) for r, v in m.items()))' "$RUNNER_TEMP/sync.json")
-          if ! git ls-remote --exit-code origin "refs/heads/$BRANCH" >/dev/null; then
-            git switch -c "$BRANCH"
-            git add -A -- .gitmodules pyproject.toml uv.lock servers plugin.json .claude-plugin .codex-plugin
-            git commit -q -m "chore: pin servers to main"
-            git push -q origin "$BRANCH"
-          fi
-          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number -q '.[0].number')" ]; then
-            gh pr list --state open --json number,headRefName -q '.[] | select(.headRefName | startswith("bot/pin-servers-")) | "\(.number) \(.headRefName)"' | while read -r old head; do
-              if [ "$head" != "$BRANCH" ]; then
-                gh pr close "$old" --delete-branch --comment "Superseded by a newer server pin."
-              fi
-            done
-            gh pr create --head "$BRANCH" --title "chore: pin servers to main" --body "$body"
-          fi
-          gh pr merge "$BRANCH" --squash
+          TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
+        run: test -n "$TOKEN" || { echo "::error::Add the CONSUMER_DISPATCH_TOKEN secret"; exit 1; }
+      - name: Start pin-servers in game-art-pipeline
+        env:
+          TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
+        run: >-
+          curl -fsS -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' -X POST -d '{"ref": "main"}'
+          "$GITHUB_SERVER_URL/api/v1/repos/cavi-ai/game-art-pipeline/actions/workflows/pin-servers.yml/dispatches"

@@ -83,10 +83,19 @@ class PinGuardTests(unittest.TestCase):
 
     def test_consumer_pin_is_never_changed(self):
         result = self.pull_request(lambda: self.edit(
-            ".github/workflows/checks.yml", "repository: cavi-ai/game-art-pipeline",
-            "repository: cavi-ai/other"))
+            ".github/workflows/checks.yml", "repos/cavi-ai/game-art-pipeline/actions",
+            "repos/cavi-ai/other/actions"))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("changes the pin-consumers job", result.stdout)
+
+    def test_runner_and_time_limit_may_move(self):
+        def move_host():
+            self.edit(".github/workflows/checks.yml", "  pin-guard:\n    runs-on: linux-x64\n    timeout-minutes: 5",
+                      "  pin-guard:\n    runs-on: linux-arm64\n    timeout-minutes: 7")
+            self.edit(".github/workflows/checks.yml", "refs/heads/main'\n    runs-on: linux-x64\n    timeout-minutes: 5",
+                      "refs/heads/main'\n    runs-on: linux-arm64\n    timeout-minutes: 7")
+        result = self.pull_request(move_host)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_main_guard_judges_a_rewritten_guard(self):
         def disable_guard():
