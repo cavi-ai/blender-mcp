@@ -26,7 +26,9 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    # Publishing needs a PyPI credential this host does not hold yet.
+    if: vars.RELEASE_AUTOMATION == 'true'
+    runs-on: linux-x64
     # The PyPI trusted publisher for cavi-blender-mcp names this workflow file
     # and the `pypi` environment; renaming either stops publishing.
     environment: pypi

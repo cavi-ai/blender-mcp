@@ -28,15 +28,17 @@ jobs:
       - id: pr
         if: github.event_name == 'push'
         env:
-          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ github.token }}
         run: |
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // empty' || true)
+          api() { curl -fsS -H "Authorization: token $TOKEN" "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/$1"; }
+          pr=$(api "commits/$GITHUB_SHA/pull" || true)
+          head=$(echo "$pr" | jq -r 'select(.merged == true) | .head.sha // empty' 2>/dev/null || true)
           [ -n "$head" ] || exit 0
-          tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq .commit.tree.sha || true)
-          [ -n "$tree" ] && [ "$tree" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/$head" --jq .commit.tree.sha || true)" ] || exit 0
-          workflow=${GITHUB_WORKFLOW_REF#"$GITHUB_REPOSITORY/"}
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=pull_request&status=success&head_sha=$head" --jq "[.workflow_runs[] | select(.path == \"${workflow%@*}\")] | length" || echo 0)
-          if [ "$passed" -gt 0 ]; then echo "tested=true" >> "$GITHUB_OUTPUT"; fi
+          # The pushed tree is the tested head's tree when the head already held main's previous tip.
+          parent=$(api "git/commits/$GITHUB_SHA" | jq -r '.parents[0].sha' || true)
+          [ -n "$parent" ] && [ "$parent" = "$(echo "$pr" | jq -r '.merge_base')" ] || exit 0
+          passed=$(api "actions/runs?event=pull_request&status=success&head_sha=$head&workflow_id=checks.yml" | jq '.total_count' || echo 0)
+          if [ "${passed:-0}" -gt 0 ]; then echo "tested=true" >> "$GITHUB_OUTPUT"; fi
 
   pin-guard:
     runs-on: linux-x64
@@ -62,18 +64,19 @@ jobs:
 
   python:
     needs: [pin-guard, merged-pr]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: linux-x64
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         if: needs.merged-pr.outputs.tested != 'true'
         with:
           persist-credentials: false
           fetch-depth: 0 # tags give the version and the documented release
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: needs.merged-pr.outputs.tested != 'true'
         with:
           python-version: '3.15'
+          enable-cache: true
       - if: needs.merged-pr.outputs.tested != 'true'
         run: uv sync --locked --dev
       - if: needs.merged-pr.outputs.tested != 'true'
@@ -96,11 +99,39 @@ jobs:
         if: needs.merged-pr.outputs.tested != 'true'
         with:
           node-version: '26'
+      - id: mcpeval
+        name: Find MCP Eval main
+        if: needs.merged-pr.outputs.tested != 'true'
+        env:
+          TOKEN: ${{ secrets.CONSUMER_DISPATCH_TOKEN }}
+        run: |
+          git config --global "http.$GITHUB_SERVER_URL/.extraHeader" "Authorization: token $TOKEN"
+          sha=$(git ls-remote "$GITHUB_SERVER_URL/cavi-ai/mcp-eval" refs/heads/main | cut -f1)
+          test -n "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # A build of MCP Eval main is kept until main moves.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: mcpeval-cache
+        if: needs.merged-pr.outputs.tested != 'true'
+        with:
+          path: ~/.cache/mcp-eval
+          key: mcpeval-${{ steps.mcpeval.outputs.sha }}
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+        if: needs.merged-pr.outputs.tested != 'true' && steps.mcpeval-cache.outputs.cache-hit != 'true'
       - name: Build MCP Eval from main
+        if: needs.merged-pr.outputs.tested != 'true' && steps.mcpeval-cache.outputs.cache-hit != 'true'
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+          MCPEVAL_SHA: ${{ steps.mcpeval.outputs.sha }}
+        run: |
+          cargo install --locked --git "$GITHUB_SERVER_URL/cavi-ai/mcp-eval" --rev "$MCPEVAL_SHA" \
+            --root ~/.cache/mcp-eval mcpeval
+      - name: Use MCP Eval
         if: needs.merged-pr.outputs.tested != 'true'
         run: |
-          cargo install --locked --git https://github.com/cavi-ai/mcp-eval --branch main \
-            --root "$RUNNER_TEMP/mcp-eval" mcpeval
+          git config --global --unset-all "http.$GITHUB_SERVER_URL/.extraHeader"
+          mkdir -p "$RUNNER_TEMP/mcp-eval"
+          cp -R ~/.cache/mcp-eval/. "$RUNNER_TEMP/mcp-eval/"
           echo "MCPEVAL_EXECUTABLE=$RUNNER_TEMP/mcp-eval/bin/mcpeval" >> "$GITHUB_ENV"
           python3 - "$RUNNER_TEMP/mcp-eval/.crates2.json" >> "$GITHUB_ENV" <<'PYTHON'
           import json
@@ -122,6 +153,9 @@ jobs:
         env:
           BLENDER_ARCHIVE: blender-5.3.0-linux-x64.tar.xz
         run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends xvfb xauth libxi6 libxkbcommon0 libxkbcommon-x11-0 \
+            libsm6 libxext6 libxrender1 libxxf86vm1 libxfixes3 libgl1 libegl1 libglu1-mesa
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/$BLENDER_ARCHIVE" \
             "https://ftp.halifax.rwth-aachen.de/blender/release/Blender5.3/$BLENDER_ARCHIVE"
           echo "dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05  $RUNNER_TEMP/$BLENDER_ARCHIVE" | sha256sum --check
@@ -215,7 +249,7 @@ jobs:
       - name: Check native shader function authoring
         if: needs.merged-pr.outputs.tested != 'true'
         run: uv run --locked python tests/native_shader_group_author_mcp.py --blender "$(command -v blender)"
-      - uses: actions/upload-artifact@v7
+      - uses: forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # v5
         if: always() && needs.merged-pr.outputs.tested != 'true'
         with:
           name: mcp-eval-reports
