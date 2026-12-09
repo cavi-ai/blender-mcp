@@ -86,16 +86,6 @@ jobs:
         run: uv run --locked python tests/native_vertex_symmetry_mcp.py --blender "$(command -v blender)"
       - name: Check source and posed surface picking
         run: uv run --locked python tests/native_surface_pick_mcp.py --blender "$(command -v blender)"
-      - name: Check rendered camera pixel picking
-        run: |
-          LC_ALL=C lscpu
-          uv run --locked python tests/native_camera_pick_mcp.py --blender "$(command -v blender)"
-      - name: Check scene surface discovery
-        run: uv run --locked python tests/native_scene_pick_mcp.py --blender "$(command -v blender)"
-      - name: Check evaluated scene placement
-        run: uv run --locked python tests/native_scene_spatial_mcp.py --blender "$(command -v blender)"
-      - name: Check rendered geometry identities
-        run: uv run --locked python tests/native_geometry_identity_mcp.py --blender "$(command -v blender)"
       - name: Check object deletion and shared data
         run: uv run --locked python tests/native_object_delete_mcp.py --blender "$(command -v blender)"
       - name: Check source-face material assignment
@@ -106,6 +96,27 @@ jobs:
         run: uv run --locked python tests/native_uv_island_mcp.py --blender "$(command -v blender)"
       - name: Check named modifier editing
         run: uv run --locked python tests/native_modifier_mcp.py --blender "$(command -v blender)"
+      - name: Enable the Cycles render timer on older virtual CPUs
+        run: |
+          if ! grep -qw rdtscp /proc/cpuinfo; then
+            sudo apt-get install -yq --no-install-recommends qemu-user
+            echo "BLENDER_RELEASE_BIN=$(command -v blender)" >> "$GITHUB_ENV"
+            mkdir -p "$RUNNER_TEMP/cycles-bin"
+            cat > "$RUNNER_TEMP/cycles-bin/blender" <<'SH'
+          #!/bin/sh
+          exec qemu-x86_64 -cpu Nehalem,+rdtscp "$BLENDER_RELEASE_BIN" "$@"
+          SH
+            chmod +x "$RUNNER_TEMP/cycles-bin/blender"
+            echo "$RUNNER_TEMP/cycles-bin" >> "$GITHUB_PATH"
+          fi
+      - name: Check rendered camera pixel picking
+        run: uv run --locked python tests/native_camera_pick_mcp.py --blender "$(command -v blender)"
+      - name: Check scene surface discovery
+        run: uv run --locked python tests/native_scene_pick_mcp.py --blender "$(command -v blender)"
+      - name: Check evaluated scene placement
+        run: uv run --locked python tests/native_scene_spatial_mcp.py --blender "$(command -v blender)"
+      - name: Check rendered geometry identities
+        run: uv run --locked python tests/native_geometry_identity_mcp.py --blender "$(command -v blender)"
       - name: Check shader link editing
         run: uv run --locked python tests/native_shader_link_mcp.py --blender "$(command -v blender)"
       - name: Check native shader node creation
