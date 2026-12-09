@@ -19,6 +19,9 @@ jobs:
     if: github.event_name != 'push'
     runs-on: linux-x64
     timeout-minutes: 20
+    env:
+      BLENDER_ARCHIVE: blender-5.3.0-linux-x64.tar.xz
+      BLENDER_SHA256: dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,21 +34,26 @@ jobs:
       - run: uv sync --locked --dev
       - run: uv run --locked ruff check .
       - run: uv run --locked python -m unittest discover -s tests
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: blender-cache
         with:
-          path: ~/.cache/blender-5.3.0-linux-x64
-          key: blender-5.3.0-linux-x64
+          path: ${{ runner.temp }}/${{ env.BLENDER_ARCHIVE }}
+          key: ${{ env.BLENDER_ARCHIVE }}-${{ env.BLENDER_SHA256 }}
       - name: Download Blender 5.3.0
         if: steps.blender-cache.outputs.cache-hit != 'true'
-        env:
-          BLENDER_ARCHIVE: blender-5.3.0-linux-x64.tar.xz
         run: |
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/$BLENDER_ARCHIVE" \
             "https://ftp.halifax.rwth-aachen.de/blender/release/Blender5.3/$BLENDER_ARCHIVE"
-          echo "dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05  $RUNNER_TEMP/$BLENDER_ARCHIVE" | sha256sum --check
+      - name: Verify and extract Blender
+        run: |
+          echo "$BLENDER_SHA256  $RUNNER_TEMP/$BLENDER_ARCHIVE" | sha256sum --check
           mkdir -p ~/.cache
           tar -xf "$RUNNER_TEMP/$BLENDER_ARCHIVE" -C ~/.cache
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/${{ env.BLENDER_ARCHIVE }}
+          key: ${{ steps.blender-cache.outputs.cache-primary-key }}
       - name: Install Blender 5.3.0
         run: |
           sudo apt-get update -q
@@ -79,7 +87,9 @@ jobs:
       - name: Check source and posed surface picking
         run: uv run --locked python tests/native_surface_pick_mcp.py --blender "$(command -v blender)"
       - name: Check rendered camera pixel picking
-        run: uv run --locked python tests/native_camera_pick_mcp.py --blender "$(command -v blender)"
+        run: |
+          LC_ALL=C lscpu
+          uv run --locked python tests/native_camera_pick_mcp.py --blender "$(command -v blender)"
       - name: Check scene surface discovery
         run: uv run --locked python tests/native_scene_pick_mcp.py --blender "$(command -v blender)"
       - name: Check evaluated scene placement
