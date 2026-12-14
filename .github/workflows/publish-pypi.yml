@@ -26,16 +26,9 @@ concurrency:
 
 jobs:
   publish:
-    # Publishing needs a PyPI credential this host does not hold yet.
-    if: vars.RELEASE_AUTOMATION == 'true'
     runs-on: linux-x64
-    # The PyPI trusted publisher for cavi-blender-mcp names this workflow file
-    # and the `pypi` environment; renaming either stops publishing.
-    environment: pypi
     permissions:
       contents: read
-      # PyPI exchanges this OIDC token for a short-lived upload token.
-      id-token: write
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       PUBLISH: ${{ github.event_name == 'push' || inputs.dry_run == 'false' }}
@@ -53,7 +46,7 @@ jobs:
           fetch-depth: 0 # the version is read from the tag, which must be on main
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.15"
 
@@ -87,10 +80,14 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/wheel-smoke" dist/*.whl
           "$RUNNER_TEMP/wheel-smoke/bin/python" -c "import cavi_blender_mcp.server"
 
-      # A PyPI version cannot be re-uploaded; skip-existing makes a re-run a no-op.
+      # A PyPI version cannot be re-uploaded; --check-url makes a re-run a no-op.
       - name: Publish
         if: ${{ env.PUBLISH == 'true' }}
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: dist
-          skip-existing: true
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          if [[ -z "${UV_PUBLISH_TOKEN:-}" ]]; then
+            echo "::error::PYPI_TOKEN is required"
+            exit 1
+          fi
+          uv publish --trusted-publishing never --check-url https://pypi.org/simple/ dist/*
