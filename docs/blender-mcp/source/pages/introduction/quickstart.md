@@ -11,7 +11,7 @@ creative goal in ordinary language. Start with a working copy of your project:
 
 Review the preview and choose the next change. The agent handles scene
 inspection, edit ownership and Blender operations; you do not need to call each
-MCP tool yourself. The [README](https://github.com/cavi-ai/blender-mcp) has an
+MCP tool yourself. The [README](https://git.cavi-ai.xyz/cavi-ai/blender-mcp) has an
 editable example to try.
 
 ## MCP client integration

@@ -22,7 +22,7 @@ actual Painter base-color, roughness and metalness exports for those materials.
 The included standard-library Python generator recreates the original OBJ and
 MTL; the geometry was generated from that script, then imported into the apps.
 `material-settings.json` contains the fill and studio-view settings.
-See [the material-revision example](https://github.com/cavi-ai/substance-mcp/blob/main/examples/painter/uniform-fill-revision/README.md)
+See [the material-revision example](https://git.cavi-ai.xyz/cavi-ai/substance-mcp/src/branch/main/examples/painter/uniform-fill-revision/README.md)
 for their fill values, A/B comparison and saved-copy recreation steps.
 
 The Blender preview materials were named `CaviStudioPainted_A` and
@@ -34,7 +34,7 @@ projects in your own workspace.
 ## Reproduce the handoff
 
 Use the existing [Blender setup](../../README.md#install) and
-[Substance setup](https://github.com/cavi-ai/substance-mcp#install). Painter
+[Substance setup](https://git.cavi-ai.xyz/cavi-ai/substance-mcp#install). Painter
 requires your own licensed installation. Configure both MCPs to use the same
 copy of this example as their asset workspace. Create an `exports` parent
 directory and choose a new output filename.
