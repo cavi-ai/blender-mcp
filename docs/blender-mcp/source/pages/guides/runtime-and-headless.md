@@ -36,7 +36,7 @@ before asset operations.
 
 A consuming supervisor can set `CAVI_MCP_PROCESS_OWNER` to MCP Core's private
 owner configuration. Runtime startup, local reconstruction and nested UV workers
-then require the shared [owned-exec registration gate](https://github.com/cavi-ai/mcp-core#owned-execution)
+then require the shared [owned-exec registration gate](https://git.cavi-ai.xyz/cavi-ai/mcp-core#owned-execution)
 before the native command executes. Missing gate support or invalid registration refuses launch.
 
 Supervised runtime starts require `--background` and refuse to adopt an already
