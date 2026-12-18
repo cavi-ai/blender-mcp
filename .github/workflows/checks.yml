@@ -251,6 +251,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: '3.15'
+          ignore-nothing-to-cache: true
       - name: Server access for uv
         run: git config --global url."https://x-access-token:${GH_TOKEN}@github.com/cavi-ai/".insteadOf "https://github.com/cavi-ai/"
       - id: sync
