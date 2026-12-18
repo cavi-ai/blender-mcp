@@ -8,6 +8,6 @@
     "eval:core": "uv run --locked python evals/run.py native"
   },
   "devDependencies": {
-    "@cavi-ai/mcp-eval": "git+https://git.cavi-ai.xyz/cavi-ai/mcp-eval.git#main"
+    "@cavi-ai/mcp-eval": "github:cavi-ai/mcp-eval#main"
   }
 }
