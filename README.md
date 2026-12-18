@@ -21,7 +21,7 @@ You need [uv](https://docs.astral.sh/uv/), **Python 3.15+** and **Blender** on m
 To use the current source, clone this repository and install its environment:
 
 ```bash
-git clone https://git.cavi-ai.xyz/cavi-ai/blender-mcp.git
+git clone https://github.com/cavi-ai/blender-mcp.git
 cd blender-mcp
 uv sync --locked
 ```

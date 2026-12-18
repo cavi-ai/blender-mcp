@@ -115,7 +115,7 @@ package's source and documentation, use the
 [v0.60.0 tag](https://github.com/cavi-ai/blender-mcp/tree/v0.60.0).
 
 ```bash
-git clone https://git.cavi-ai.xyz/cavi-ai/blender-mcp.git
+git clone https://github.com/cavi-ai/blender-mcp.git
 cd blender-mcp
 uv sync --locked
 blender --factory-startup --python scripts/start_bridge.py

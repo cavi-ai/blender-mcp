@@ -57,4 +57,4 @@ the file and use only trusted local clients.
 
 ## Reporting
 
-Report vulnerabilities as described in [SECURITY.md](https://git.cavi-ai.xyz/cavi-ai/blender-mcp/src/branch/main/SECURITY.md).
+Report vulnerabilities as described in [SECURITY.md](https://github.com/cavi-ai/blender-mcp/blob/main/SECURITY.md).

@@ -4,7 +4,7 @@
 
 The project uses Semantic Versioning. Before 1.0, the tool surface, action
 parameters and result fields can still change. Every change is recorded in the
-repository [CHANGELOG.md](https://git.cavi-ai.xyz/cavi-ai/blender-mcp/src/branch/main/CHANGELOG.md).
+repository [CHANGELOG.md](https://github.com/cavi-ai/blender-mcp/blob/main/CHANGELOG.md).
 
 Upgrade the server and the bridge together: run
 `uv tool upgrade cavi-blender-mcp`, then close the dedicated Blender session and
@@ -23,7 +23,7 @@ Supported releases are the latest tagged release on `main`. Before 1.0, older
 releases are not patched.
 
 Report defects through GitHub issues. Report vulnerabilities privately as
-described in [SECURITY.md](https://git.cavi-ai.xyz/cavi-ai/blender-mcp/src/branch/main/SECURITY.md).
+described in [SECURITY.md](https://github.com/cavi-ai/blender-mcp/blob/main/SECURITY.md).
 
 ## Compatibility
 
