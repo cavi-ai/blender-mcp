@@ -30,7 +30,7 @@ class InstallDocsTest(unittest.TestCase):
     def test_readme_uses_the_current_source_environment(self):
         text = README.read_text()
         block = first_block(text, "## Install")
-        self.assertIn("git clone https://git.cavi-ai.xyz/cavi-ai/blender-mcp.git", block)
+        self.assertIn("git clone https://github.com/cavi-ai/blender-mcp.git", block)
         self.assertIn("cd blender-mcp", block)
         self.assertIn("uv sync --locked", block)
         self.assertNotIn(f"uv tool install {PACKAGE}", block)
