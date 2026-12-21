@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from cavi_blender_mcp import server
 from cavi_blender_mcp.client import OPERATIONS
@@ -162,4 +162,5 @@ class SurfaceTests(unittest.TestCase):
               patch.object(server, "generate", return_value={"path": "g.glb"}) as generate):
             asyncio.run(server.asset_io("generate", "g.glb", image="in.png"))
         self.assertEqual(calls, [])
-        generate.assert_called_once_with(Path("/w"), "in.png", "g.glb", None, None, None, None, None)
+        generate.assert_called_once_with(Path("/w"), "in.png", "g.glb", None, None, None, None, None,
+                                         cancel=ANY)

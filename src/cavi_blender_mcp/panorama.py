@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .generation import envelope_error, run, tunable
+from .generation import envelope_error, exclusive, publish_asset, run, tunable
 from .paths import destination
 
 PREFIX = "CAVI_IMAGE_MLX"
@@ -27,7 +27,7 @@ MAX_PROMPT = 1000
 FRAMING = "seamless 360 degree equirectangular panorama, level horizon"
 
 
-def panorama(workspace, prompt, path, quality=None):
+def panorama(workspace, prompt, path, quality=None, cancel=None):
     """A 2:1 equirectangular PNG or half-float EXR of ``prompt`` from the local image model.
 
     The image wraps horizontally. An EXR holds scene-linear values whose 8-bit white reaches the configured white.
@@ -58,14 +58,14 @@ def panorama(workspace, prompt, path, quality=None):
         configured[suffix] = value
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_IMPLICIT_TOKEN="1")
     deadline = time.monotonic() + timeout
-    with tempfile.TemporaryDirectory(prefix=".cavi-panorama-", dir=workspace) as temporary:
+    with exclusive(workspace), tempfile.TemporaryDirectory(prefix=".cavi-panorama-", dir=workspace) as temporary:
         raw, wrapped = Path(temporary) / "raw.png", Path(temporary) / f"panorama{extension}"
         agent_timeout = max(1, int(deadline - time.monotonic()) - 30)
         command = [configured["PYTHON"], configured["AGENT"], "convert", "generate", "--path", configured["MODEL"],
                    "--prompt", f"{prompt.strip()}, {FRAMING}", "--out", str(raw), "--width", str(width),
                    "--height", str(height), "--steps", str(steps), "--seed", str(seed),
                    "--timeout", str(agent_timeout), "--json"]
-        result = run(command, env, timeout, deadline, envelope_error)
+        result = run(command, env, timeout, deadline, envelope_error, cancel)
         try:
             envelope = json.loads(result.stdout)
             if envelope["status"] != "ok":
@@ -75,10 +75,10 @@ def panorama(workspace, prompt, path, quality=None):
             raise RuntimeError("mlx-agent returned no usable image result") from exc
         seam = Path(__file__).with_name("panorama_seam.py")
         run([configured["PYTHON"], str(seam), str(raw), str(wrapped), str(band), str(white)],
-            env, timeout, deadline)
+            env, timeout, deadline, cancel=cancel)
         if not wrapped.is_file() or not 0 < wrapped.stat().st_size <= 64 * 1024 * 1024:
             raise RuntimeError("Panorama generation did not produce a bounded image")
-        os.link(wrapped, target)
+        publish_asset(wrapped, target, cancel)
     report = {"provider": "mlx-image", "width": width, "height": height, "steps": steps,
               "quality": quality, "seam_band": band, "seconds": seconds,
               "prompt_sha256": hashlib.sha256(prompt.strip().encode()).hexdigest(),

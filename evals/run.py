@@ -29,15 +29,19 @@ def pointer(value, path):
     return value
 
 
-async def exercise(mode, env, workspace, adapter=None, include_model=False):
-    corpus = json.loads((ROOT / "evals/cases.json").read_text())
-    if len({case["id"] for case in corpus}) != len(corpus):
-        raise ValueError("Corpus case IDs must be unique")
+def select_cases(corpus, mode, provider, include_model):
     selected = [
         case
         for case in corpus
-        if mode in case["modes"] or (include_model and "model" in case["modes"])
+        if (mode in case["modes"] and case.get("provider", provider) == provider)
+        or (include_model and "model" in case["modes"] and case.get("provider") == provider)
     ]
+    if include_model and not any("model" in case["modes"] for case in selected):
+        raise ValueError(f"No model evaluation case for CAVI_GENERATION_PROVIDER={provider!r}")
+    return selected
+
+
+async def exercise(mode, env, workspace, corpus, selected, adapter=None):
     results = []
     params = StdioServerParameters(
         command=sys.executable, args=["-m", f"cavi_{APP}_mcp.server"], env=env
@@ -103,7 +107,8 @@ async def exercise(mode, env, workspace, adapter=None, include_model=False):
                         arguments["expected_project"] = state.structured_content["project_id"]
                     if arguments.get("lease_id") == "$lease" or needs_lease:
                         arguments["lease_id"] = lease_id
-                reply = await session.call_tool(case["tool"], arguments)
+                reply = await session.call_tool(case["tool"], arguments,
+                                                read_timeout_seconds=case.get("timeout_seconds"))
                 if not reply.is_error and case["tool"] == "session_control":
                     if arguments.get("action") == "claim":
                         lease_id = reply.structured_content["lease_id"]
@@ -171,6 +176,15 @@ def main():
     args = parser.parse_args()
     if args.model_image and (args.mode != "native" or not args.model_image.is_file()):
         parser.error("--model-image requires native mode and an existing image")
+    env = dict(os.environ)
+    provider = env.get("CAVI_GENERATION_PROVIDER", "triposr")
+    corpus = json.loads((ROOT / "evals/cases.json").read_text())
+    if len({case["id"] for case in corpus}) != len(corpus):
+        raise ValueError("Corpus case IDs must be unique")
+    try:
+        selected = select_cases(corpus, args.mode, provider, include_model=bool(args.model_image))
+    except ValueError as exc:
+        parser.error(str(exc))
     evaluator = shutil.which(os.environ.get(
         "MCPEVAL_EXECUTABLE", str(ROOT / "node_modules/.bin/mcpeval")))
     if not evaluator:
@@ -212,7 +226,6 @@ def main():
         (workspace / path).write_bytes(content)
     (workspace / "color.png").write_bytes(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'))
     (workspace / "existing").mkdir()
-    env = dict(os.environ)
     env.update(
         {
             "MCPEVAL_HOME": str(output / "store"),
@@ -265,7 +278,7 @@ def main():
                     f"Blender bridge did not start; inspect {output / 'blender.log'}"
                 )
         results = asyncio.run(
-            exercise(args.mode, env, workspace, adapter, include_model=bool(args.model_image))
+            exercise(args.mode, env, workspace, corpus, selected, adapter)
         )
         report = {
             "mode": args.mode,
@@ -299,6 +312,16 @@ def main():
         command.extend(["--", sys.executable, "-m", f"cavi_{APP}_mcp.server"])
         with (output / "mcpeval.json").open("w") as stream:
             evaluated = subprocess.run(command, env=env, cwd=ROOT, stdout=stream, check=False)
+        exit_code = evaluated.returncode
+        if args.mode == "protocol":
+            # The core tool profile has its own, smaller discovery and token budget.
+            profile = [str(evaluator), "probe", "--server", f"{APP}-core-profile", "--manifest",
+                       str(ROOT / "evals/profile.manifest.json"), "--format", "json", "--gate-only",
+                       "--", sys.executable, "-m", f"cavi_{APP}_mcp.server"]
+            with (output / "mcpeval.profile.json").open("w") as stream:
+                exit_code = exit_code or subprocess.run(
+                    profile, env={**env, "CAVI_BLENDER_TOOLS": "core"}, cwd=ROOT, stdout=stream,
+                    check=False).returncode
         failed = [case for case in results if not case["passed"]]
         print(
             json.dumps(
@@ -306,13 +329,13 @@ def main():
                     "mode": args.mode,
                     "passed": len(results) - len(failed),
                     "failed": failed,
-                    "mcpeval_exit": evaluated.returncode,
+                    "mcpeval_exit": exit_code,
                     "artifacts": str(output),
                 },
                 indent=2,
             )
         )
-        if failed or evaluated.returncode:
+        if failed or exit_code:
             raise SystemExit(1)
 
 

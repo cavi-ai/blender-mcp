@@ -47,7 +47,7 @@ Register the source environment's absolute `.venv/bin/cavi-blender-mcp` path as 
 
 New sessions use factory settings without changing your usual preferences. An existing connected session may be reused; startup will not replace a different connected project. To work in your own Blender instead, run `cavi-blender-mcp extension install` with Blender closed; see [Use your own Blender](docs/blender-mcp/source/pages/introduction/installation.md#use-your-own-blender). See [project startup](docs/blender-mcp/source/pages/guides/runtime-and-headless.md) and [installation](docs/blender-mcp/source/pages/introduction/installation.md) for options.
 
-For the published release, install `cavi-blender-mcp==0.60.0` with `uv tool install`; use the [release documentation](https://cavi-ai.xyz/docs/blender-mcp/v0.60.0/) for its supported features.
+For the published release, install `cavi-blender-mcp==0.61.0` with `uv tool install`; use the [release documentation](https://cavi-ai.xyz/docs/blender-mcp/v0.61.0/) for its supported features.
 
 ## Keep developing the asset
 
@@ -73,14 +73,14 @@ The default workspace is `~/Documents/CaviBlender`. See [configuration](docs/ble
 
 ## Documentation and development
 
-The source setup above follows this repository. The published package installs **0.60.0**; use its [tagged documentation](https://cavi-ai.xyz/docs/blender-mcp/v0.60.0/) for that release. Check the version shown on the [documentation website](https://cavi-ai.xyz/docs/blender-mcp/) when following a guide there.
+The source setup above follows this repository. The published package installs **0.61.0**; use its [tagged documentation](https://cavi-ai.xyz/docs/blender-mcp/v0.61.0/) for that release. Check the version shown on the [documentation website](https://cavi-ai.xyz/docs/blender-mcp/) when following a guide there.
 
 The server publishes 20 tools over stdio. The [tool reference](docs/blender-mcp/source/pages/reference/tools.md) documents exact operations, bounds and response contracts.
 
 - **Using the tools:** [overview](docs/blender-mcp/source/pages/introduction/overview.md), [installation](docs/blender-mcp/source/pages/introduction/installation.md), [quickstart](docs/blender-mcp/source/pages/introduction/quickstart.md), [troubleshooting](docs/blender-mcp/source/pages/guides/troubleshooting.md).
 - **Building an integration:** [tool reference](docs/blender-mcp/source/pages/reference/tools.md), [CLI](docs/blender-mcp/source/pages/reference/cli.md), [configuration](docs/blender-mcp/source/pages/reference/configuration.md), [limits](docs/blender-mcp/source/pages/reference/limits.md).
 - **Contributing:** [development setup, tests and contribution guidance](CONTRIBUTING.md). Reproduction steps and a small project that demonstrates an issue make bug reports useful.
-- **Following changes:** [changelog](CHANGELOG.md) and [PyPI release history](https://pypi.org/project/cavi-blender-mcp/#history). The tool surface can change before 1.0.
+- **Following changes:** [changelog](CHANGELOG.md), [tags](https://github.com/cavi-ai/blender-mcp/tags), [GitHub Releases](https://github.com/cavi-ai/blender-mcp/releases) and [PyPI release history](https://pypi.org/project/cavi-blender-mcp/#history). The tool surface can change before 1.0.
 
 ## License
 

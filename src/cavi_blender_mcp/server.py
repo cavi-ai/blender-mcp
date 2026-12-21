@@ -1,5 +1,8 @@
 """Typed MCP tools for the Blender bridge."""
 
+import contextlib
+import threading
+import time
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal
@@ -7,7 +10,7 @@ from typing import Annotated, Literal
 import anyio
 from cavi_mcp_core.server import DESTRUCTIVE, READ_ONLY, WRITES, need, reject_foreign
 from cavi_mcp_core.server import Server as CoreServer
-from mcp.server.mcpserver import Image
+from mcp.server.mcpserver import Context, Image
 from mcp.server.mcpserver.exceptions import UnexpectedToolError
 from mcp.types import CallToolResult
 from pydantic import (
@@ -92,6 +95,8 @@ mcp = BlenderServer(
     ),
 )
 Number = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+# Seconds between progress notifications while a local model job runs.
+PROGRESS_SECONDS = 30
 
 
 def _vector_schema(size):
@@ -234,13 +239,43 @@ class Placement(BaseModel):
 def call(operation_name, **params):
     client = BridgeClient()
     if operation_name not in SERVER_LEASE_FREE:
-        # Legacy bridges reject this envelope instead of ignoring a lease parameter.
+        # The owned_edit envelope makes the bridge check the lease before it runs the operation.
         return client.call("owned_edit", {"operation": operation_name, "params": params})
     return client.call(operation_name, params)
 
 
 async def run(function, *args, **kwargs):
     return await anyio.to_thread.run_sync(partial(function, *args, **kwargs))
+
+
+async def tracked(ctx, function, *args):
+    """Run a local model job off the event loop, report progress, and stop its worker on cancellation."""
+    cancel = threading.Event()
+    started = time.monotonic()
+
+    async def heartbeat():
+        try:
+            while True:
+                await anyio.sleep(PROGRESS_SECONDS)
+                if ctx is not None:
+                    with contextlib.suppress(anyio.BrokenResourceError, anyio.ClosedResourceError):
+                        await ctx.report_progress(round(time.monotonic() - started, 1), None,
+                                                  "Local generation running")
+        finally:
+            cancel.set()
+
+    failure = None
+    async with anyio.create_task_group() as group:
+        group.start_soon(heartbeat)
+        try:
+            result = await anyio.to_thread.run_sync(partial(function, *args, cancel=cancel))
+        except Exception as exc:  # noqa: BLE001 -- re-raised after the task group, unwrapped
+            failure = exc
+        finally:
+            group.cancel_scope.cancel()
+    if failure is not None:
+        raise failure
+    return result
 
 
 def png_result(path):
@@ -1317,6 +1352,7 @@ async def asset_io(
     uv_layer: Annotated[str | None, Field(min_length=1,max_length=63, description='export: UV0 (FBX/GLB)/st (USD), via temporary data')] = None,
     lease_id: Annotated[LeaseId, Field(description="Lease")] = None,
     expected_sha256: Annotated[str | None, Field(pattern='^[0-9a-f]{64}$', description='GLB import/open hash')] = None,
+    ctx: Context | None = None,
 ) -> AssetResult:
     """Import/export/save/open. Open needs clean source, no file UI/scripts. Only generate is lease-free."""
     values = {"name": name, "names": names, "preserve_instances": preserve_instances,
@@ -1330,10 +1366,10 @@ async def asset_io(
     routed = route_asset(action, path, values, lease_id=lease_id, pick=pick)
     if routed.kind == 'panorama':
         workspace = workspace_root()
-        return await run(panorama, workspace, *routed.args)
+        return await tracked(ctx, panorama, workspace, *routed.args)
     if routed.kind == 'generate':
         workspace = workspace_root()
-        return await run(generate, workspace, *routed.args)
+        return await tracked(ctx, generate, workspace, *routed.args)
     return await run(call, routed.operation, **routed.params)
 
 
@@ -1504,13 +1540,34 @@ async def scatter(
                      max_slope_degrees=max_slope_degrees, density_group=density_group)
 
 
+# CAVI_BLENDER_TOOLS=core publishes these; full (the default) publishes every tool.
+CORE_TOOLS = frozenset({
+    "scene_info", "session_control", "object_edit", "mesh_edit", "scene_edit", "assign_material",
+    "asset_io", "asset_library", "render_preview", "review_sheet", "inspect_mesh_quality",
+    "inspect_uv_layout",
+})
+
+
+def apply_profile(server, profile):
+    """Keep only the tools of ``profile``: ``full`` (or unset) keeps all, ``core`` keeps CORE_TOOLS."""
+    if profile in (None, "", "full"):
+        return
+    if profile != "core":
+        raise ValueError("CAVI_BLENDER_TOOLS must be full or core")
+    for tool in list(server._tool_manager.list_tools()):
+        if tool.name not in CORE_TOOLS:
+            server.remove_tool(tool.name)
+
+
 def main():
+    import os
     import sys
 
     if len(sys.argv) > 1:
         from .cli import main as cli_main
 
         raise SystemExit(cli_main())
+    apply_profile(mcp, os.environ.get("CAVI_BLENDER_TOOLS"))
     mcp.run(transport="stdio")
 
 

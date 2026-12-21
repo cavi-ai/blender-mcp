@@ -2023,6 +2023,7 @@
     "modes": [
       "model"
     ],
+    "provider": "triposr",
     "equals": {
       "/provider": "TripoSR",
       "/device": "cpu"
@@ -2034,6 +2035,44 @@
     ],
     "files": [
       "generated.glb"
+    ]
+  },
+  {
+    "id": "generate-trellis2-high-bbox",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "generate",
+      "image": "input-model.png",
+      "path": "generated-high.glb",
+      "quality": "high",
+      "bbox": [
+        1.0,
+        0.5,
+        2.0
+      ]
+    },
+    "kind": "success",
+    "modes": [
+      "model"
+    ],
+    "provider": "trellis2-mlx",
+    "timeout_seconds": 3600,
+    "equals": {
+      "/provider": "TRELLIS.2",
+      "/quality": "high",
+      "/bbox": [
+        1.0,
+        0.5,
+        2.0
+      ]
+    },
+    "required": [
+      "/vertices",
+      "/faces",
+      "/input_sha256"
+    ],
+    "files": [
+      "generated-high.glb"
     ]
   },
   {
@@ -2049,6 +2088,48 @@
       "native"
     ],
     "error": "workspace"
+  },
+  {
+    "id": "generate-high-wrong-provider",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "generate",
+      "image": "color.png",
+      "path": "rejected-high.glb",
+      "quality": "high"
+    },
+    "kind": "invalid",
+    "modes": [
+      "native"
+    ],
+    "provider": "triposr",
+    "error": "quality tiers apply only",
+    "absent": [
+      "rejected-high.glb"
+    ]
+  },
+  {
+    "id": "generate-bbox-wrong-provider",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "generate",
+      "image": "color.png",
+      "path": "rejected-bbox.glb",
+      "bbox": [
+        1,
+        1,
+        2
+      ]
+    },
+    "kind": "invalid",
+    "modes": [
+      "native"
+    ],
+    "provider": "triposr",
+    "error": "bbox apply only",
+    "absent": [
+      "rejected-bbox.glb"
+    ]
   },
   {
     "id": "import-empty-name",
@@ -3319,6 +3400,10 @@
     },
     "required": [
       "/objects/0/checks/topology/non_manifold_edges",
+      "/objects/0/checks/topology/inconsistent_winding_edges",
+      "/objects/0/checks/topology/coincident_vertex_pairs",
+      "/objects/0/checks/topology/sliver_triangles",
+      "/objects/0/checks/topology/self_intersecting_face_pairs",
       "/objects/0/checks/lightmap/overlap_ratio"
     ]
   },

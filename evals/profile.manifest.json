@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "probes": [
+    {
+      "id": "discovery-budget",
+      "probe": "discovery-cost",
+      "access": "read_only",
+      "max_tools": 12,
+      "max_schema_bytes": 47000
+    },
+    {
+      "id": "token-budget",
+      "probe": "token-cost",
+      "access": "read_only",
+      "max_total_tokens": 12000,
+      "max_tool_tokens": 3000
+    }
+  ]
+}

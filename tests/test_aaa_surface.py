@@ -6,7 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from cavi_blender_mcp import server
-from cavi_blender_mcp.client import MAX_TIMEOUT, SLOW_TIMEOUT, operation_timeout
+from cavi_blender_mcp.client import operation_timeout
+from cavi_blender_mcp.operations import MAX_TIMEOUT, SLOW_TIMEOUT
 from cavi_blender_mcp.presets import AXIS_PRESETS, USD_AXES
 
 FBX_AXES = {"X", "Y", "Z", "-X", "-Y", "-Z"}

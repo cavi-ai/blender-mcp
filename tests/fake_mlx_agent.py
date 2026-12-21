@@ -52,6 +52,7 @@ expected = {
 }
 record = Path(os.environ["FAKE_AGENT_RECORD"])
 (record / "arguments.json").write_text(json.dumps(vars(arguments)))
+(record / "agent.pid").write_text(str(os.getpid()))
 out = Path(arguments.out)
 
 

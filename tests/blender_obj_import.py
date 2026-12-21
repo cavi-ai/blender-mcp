@@ -73,12 +73,19 @@ try:
     material.node_tree.links.new(texture.outputs["Color"], shader.inputs["Base Color"])
     textured.data.materials.append(material)
     export_obj(root / "inside.obj", [textured], path_mode="RELATIVE")
-    images_before = set(bpy.data.images)
     inside = bridge.dispatch("import_obj", {
         "path": "inside.obj", "name": "TexturedObj", "lease_id": lease})
-    assert inside["objects"], inside
-    new_images = set(bpy.data.images) - images_before
-    assert new_images and all(image.packed_file for image in new_images)
+    imported = bpy.data.objects[inside["objects"][0]["name"]]
+    materials = {slot.material for slot in imported.material_slots if slot.material}
+    textures = {
+        node.image
+        for material in materials
+        for node in material.node_tree.nodes
+        if node.type == "TEX_IMAGE" and node.image is not None
+    }
+    assert len(textures) == 1, textures
+    packed = textures.pop().packed_file
+    assert packed is not None and packed.data == inside_path.read_bytes()
 
     with tempfile.TemporaryDirectory() as outside:
         external_path = Path(outside) / "external.png"
@@ -139,7 +146,7 @@ try:
 
     print(json.dumps({
         "vertices": len(meshes[0].data.vertices),
-        "textures_packed": bool(new_images),
+        "textures_packed": True,
         "rollback": True,
     }))
 finally:

@@ -6,13 +6,15 @@ import os
 import signal
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
 from typing import ClassVar
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from cavi_mcp_core import proc
+from mcp import Client
 from PIL import Image
 
 from cavi_blender_mcp import generation, neural_worker, server
@@ -35,7 +37,7 @@ class GenerationTests(unittest.TestCase):
                 result = asyncio.run(server.asset_io("generate", "mesh.glb", image="input.png"))
             self.assertEqual(result, report)
             native.assert_called_once_with(workspace.resolve(), "input.png", "mesh.glb", None, None, None, None,
-                                           None)
+                                           None, cancel=ANY)
 
     def test_server_generation_defaults_to_runtime_workspace_without_a_bridge(self):
         with (
@@ -45,7 +47,7 @@ class GenerationTests(unittest.TestCase):
         ):
             asyncio.run(server.asset_io("generate", "mesh.glb", image="input.png", resolution=96))
         native.assert_called_once_with((Path.home() / "Documents/CaviBlender").resolve(),
-                                       "input.png", "mesh.glb", 96, None, None, None, None)
+                                       "input.png", "mesh.glb", 96, None, None, None, None, cancel=ANY)
 
     def configured(self, work):
         return patch.dict(
@@ -267,6 +269,57 @@ class GenerationTests(unittest.TestCase):
             self.assertEqual((work / "mesh.glb").read_bytes(), b"other-writer")
 
 
+class LongJobTests(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.environment = patch.dict(os.environ, {"CAVI_BLENDER_WORKSPACE": root.name})
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    def test_a_long_generation_reports_progress_until_it_returns(self):
+        def slow(*args, **kwargs):
+            time.sleep(0.6)
+            return {"path": "mesh.glb"}
+
+        progress = []
+
+        async def record(value, total, message):
+            progress.append((value, message))
+
+        async def exercise():
+            async with Client(server.mcp) as client:
+                return await client.call_tool(
+                    "asset_io", {"action": "generate", "path": "mesh.glb", "image": "input.png"},
+                    progress_callback=record)
+
+        with patch.object(server, "PROGRESS_SECONDS", 0.1), patch.object(server, "generate", slow):
+            result = asyncio.run(exercise())
+        self.assertFalse(result.is_error, result)
+        self.assertGreaterEqual(len(progress), 2, progress)
+        self.assertEqual(progress[0][1], "Local generation running")
+
+    def test_cancelling_the_request_tells_the_worker_to_stop(self):
+        started, stopped = threading.Event(), threading.Event()
+
+        def waits(*args, cancel):
+            started.set()
+            if cancel.wait(5):
+                stopped.set()
+            raise RuntimeError("Local generation was cancelled")
+
+        async def exercise():
+            task = asyncio.create_task(server.asset_io("generate", "mesh.glb", image="input.png"))
+            await asyncio.to_thread(started.wait, 5)
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, RuntimeError):
+                await task
+
+        with patch.object(server, "generate", waits):
+            asyncio.run(exercise())
+        self.assertTrue(stopped.is_set(), "The worker never saw the cancellation")
+
+
 class WorkerProcessTests(unittest.TestCase):
     def background(self, script, timeout):
         """Run a worker that leaves a sleeping child; return the run outcome and its pid."""
@@ -464,6 +517,51 @@ class TripoSGMlxTests(unittest.TestCase):
             self.generate("crash")
         self.assert_nothing_published()
 
+    def test_a_second_generation_is_refused_and_cancel_stops_the_running_one(self):
+        cancel, outcome = threading.Event(), {}
+
+        def first():
+            try:
+                outcome["first"] = generate(self.work, "input.png", "mesh.glb", cancel=cancel)
+            except RuntimeError as exc:
+                outcome["first"] = exc
+
+        agent = self.record / "agent.pid"
+        with patch.dict(os.environ, self.settings("hang")):
+            runner = threading.Thread(target=first)
+            runner.start()
+            deadline = time.monotonic() + 15
+            while not agent.exists() and time.monotonic() < deadline:
+                time.sleep(.05)
+            self.assertTrue(agent.exists(), "The agent never started")
+            with self.assertRaisesRegex(RuntimeError, "already running"):
+                generate(self.work, "input.png", "other.glb")
+            asked = time.monotonic()
+            cancel.set()
+            runner.join(15)
+        self.assertLess(time.monotonic() - asked, 10)
+        self.assertRegex(str(outcome["first"]), "cancelled")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and _alive(int(agent.read_text())):
+            time.sleep(.05)
+        self.assertFalse(_alive(int(agent.read_text())), "The cancelled agent kept running")
+        self.assert_nothing_published()
+        self.assertFalse((self.work / "other.glb").exists())
+        self.generate()
+        self.assertTrue((self.work / "mesh.glb").is_file())
+
+    def test_a_lock_left_by_a_dead_process_does_not_block_generation(self):
+        lock = self.work / generation.LOCK
+        lock.write_text("999999")
+        inode = lock.stat().st_ino
+        with generation.exclusive(self.work):
+            self.assertEqual(lock.stat().st_ino, inode)
+            with self.assertRaisesRegex(RuntimeError, "already running"):
+                self.generate()
+        self.generate()
+        self.assertTrue((self.work / "mesh.glb").is_file())
+        self.assertEqual(lock.stat().st_ino, inode)
+
     def test_a_hung_agent_is_stopped_at_the_timeout(self):
         with (
             patch.dict(generation.PROVIDERS[self.provider], {"timeout": 3}),
@@ -549,6 +647,24 @@ class Trellis2MlxTests(TripoSGMlxTests):
         with self.assertRaisesRegex(RuntimeError, "GLB cannot be imported.*geometry exceeds the import budget"):
             self.generate("over_budget_glb", quality="high", FAKE_AGENT_QUALITY="high")
         self.assert_nothing_published()
+
+    def test_cancellation_during_glb_preflight_leaves_the_destination_available(self):
+        cancel = threading.Event()
+
+        def inspect_then_cancel(*args):
+            report = inspect_glb(*args)
+            cancel.set()
+            return report
+
+        with (
+            patch.dict(os.environ, self.settings("ok", FAKE_AGENT_QUALITY="high")),
+            patch.object(generation, "inspect_glb", side_effect=inspect_then_cancel),
+            self.assertRaisesRegex(RuntimeError, "cancelled"),
+        ):
+            generate(self.work, "input.png", "mesh.glb", quality="high", cancel=cancel)
+        self.assert_nothing_published()
+        self.generate(quality="high", FAKE_AGENT_QUALITY="high")
+        self.assertTrue((self.work / "mesh.glb").is_file())
 
     def test_the_tool_schema_offers_the_high_tier(self):
         settings = {**self.settings("ok", FAKE_AGENT_QUALITY="high"), "CAVI_BLENDER_WORKSPACE": str(self.work)}

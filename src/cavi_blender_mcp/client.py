@@ -10,13 +10,12 @@ from pathlib import Path
 from .blender_errors import PreflightRejected
 from .operations import (
     DEFAULT_TIMEOUT,
-    LONG_OPERATIONS,
     MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES,
     MAX_TIMEOUT,
     OPERATIONS,
-    SLOW_OPERATIONS,
-    SLOW_TIMEOUT,
+    POLICY,
+    TIMEOUTS,
 )
 from .paths import environment_path
 
@@ -37,9 +36,7 @@ def default_connection() -> Path:
 
 def operation_timeout(operation, params):
     inner = params.get("operation") if operation == "owned_edit" else operation
-    if inner in LONG_OPERATIONS:
-        return MAX_TIMEOUT
-    return SLOW_TIMEOUT if inner in SLOW_OPERATIONS else DEFAULT_TIMEOUT
+    return TIMEOUTS[POLICY[inner][0]] if inner in POLICY else DEFAULT_TIMEOUT
 
 
 def process_alive(pid):
