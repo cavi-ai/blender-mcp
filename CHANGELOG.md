@@ -16,17 +16,25 @@ adds its lines under Unreleased and never edits a version.
 - `asset_io` `action="generate"` takes a TRELLIS.2 `bbox` that fits the generated shape and bounds to X, Y and Z sizes.
 - `asset_io` `action="generate"` takes `quality="high"`, which runs `trellis2-mlx` at resolution 1024.
 - `asset_io` `action="generate"` with `prompt` and a `.exr` path writes a half-float scene-linear panorama whose 8-bit white reaches 16.
+- `CAVI_BLENDER_TOOLS=core` publishes 12 tools in about 11,300 catalog tokens; `full`, the default, publishes all 20.
+- Local generation and panorama requests send a progress notification every 30 seconds while the model runs.
+- `tests/run_native.py` runs every native Blender check; CI runs all 117 instead of 30.
+- The local model evaluation adds a `trellis2-mlx` case that runs `quality="high"` with `bbox`.
 
 ### Changed
 
 - The MCP instructions point clients to parameter-specific units and action-specific hash guards. The tool reference lists every `mesh_edit` modifier kind, `object_edit` primitive type and other string enum value.
 - `scene_info` spatial distance proofs compute triangle distances in numpy batches.
+- One local generation or panorama runs per workspace at a time; another request fails until it returns.
+- Each bridge operation declares its timeout class, lease and source-preservation flags in one table.
 - The tool catalog bypasses schema definitions that only point to another definition.
 - Generation and panorama timeouts, steps, seeds, grids, face caps, threads, seam band and EXR white are read from `<PREFIX>_<QUALITY>_<NAME>`, then `<PREFIX>_<NAME>`, over built-in defaults; `trellis2-mlx` `high` defaults to 3000 seconds.
 
 ### Fixed
 
 - The `inspect_mesh_quality` `checks` description states that an omitted or empty list runs no checks.
+- Cancelling a local generation or panorama request stops the model worker and publishes nothing.
+- `assign_material` `action="make_unique"` copies report the socket availability of their source.
 - Perspective previews in `render_preview` and `review_sheet` frame the bounding sphere from the camera's effective field of view, so small assets fill the frame.
 - Zero-area clip triangles report zero UV intersection area.
 

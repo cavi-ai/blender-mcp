@@ -54,9 +54,12 @@ external asset download or remote inference.
 ## Evaluation
 
 `npm run eval:protocol` checks discovery size, catalog token budgets, pagination,
-surface listing and protocol negotiation. `npm run eval:core -- --blender
+surface listing and protocol negotiation, for the full catalog and for
+`CAVI_BLENDER_TOOLS=core`. `npm run eval:core -- --blender
 /path/to/blender` adds schema, structured output, repeated reads, contention and
-native application cases.
+native application cases. `--model-image /path/to/image.png` adds the local
+model cases for `CAVI_GENERATION_PROVIDER`; the `trellis2-mlx` case runs
+`quality="high"` with `bbox` and takes about 32 minutes.
 
 CI runs both modes with Blender 5.3.0. Native evaluation supplies fixture
 arguments for all six read-only tools and enforces catalog, protocol, error,

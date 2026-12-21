@@ -23,6 +23,11 @@ with tempfile.TemporaryDirectory() as folder:
     site = root / "site-packages"
     shutil.copytree(source / "cavi_blender_mcp", site / "cavi_blender_mcp",
                     ignore=shutil.ignore_patterns("__pycache__"))
+    # An installed wheel sits beside MCP Core, which the Blender bridge loads by path.
+    core = subprocess.run(
+        [python, "-c", "import cavi_mcp_core, pathlib; print(pathlib.Path(cavi_mcp_core.__file__).parent)"],
+        check=True, capture_output=True, text=True, timeout=30).stdout.strip()
+    shutil.copytree(core, site / "cavi_mcp_core", ignore=shutil.ignore_patterns("__pycache__"))
     (site / "numpy").mkdir()
     (site / "numpy" / "__init__.py").write_text(
         "raise ImportError('server numpy shadows Blender numpy')\n")

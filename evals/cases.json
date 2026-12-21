@@ -2023,6 +2023,7 @@
     "modes": [
       "model"
     ],
+    "provider": "triposr",
     "equals": {
       "/provider": "TripoSR",
       "/device": "cpu"
@@ -2034,6 +2035,44 @@
     ],
     "files": [
       "generated.glb"
+    ]
+  },
+  {
+    "id": "generate-trellis2-high-bbox",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "generate",
+      "image": "input-model.png",
+      "path": "generated-high.glb",
+      "quality": "high",
+      "bbox": [
+        1.0,
+        0.5,
+        2.0
+      ]
+    },
+    "kind": "success",
+    "modes": [
+      "model"
+    ],
+    "provider": "trellis2-mlx",
+    "timeout_seconds": 3600,
+    "equals": {
+      "/provider": "TRELLIS.2",
+      "/quality": "high",
+      "/bbox": [
+        1.0,
+        0.5,
+        2.0
+      ]
+    },
+    "required": [
+      "/vertices",
+      "/faces",
+      "/input_sha256"
+    ],
+    "files": [
+      "generated-high.glb"
     ]
   },
   {

@@ -33,10 +33,13 @@ async def exercise(mode, env, workspace, adapter=None, include_model=False):
     corpus = json.loads((ROOT / "evals/cases.json").read_text())
     if len({case["id"] for case in corpus}) != len(corpus):
         raise ValueError("Corpus case IDs must be unique")
+    provider = os.environ.get("CAVI_GENERATION_PROVIDER", "triposr")
+    # Model cases run only against the configured local provider.
     selected = [
         case
         for case in corpus
-        if mode in case["modes"] or (include_model and "model" in case["modes"])
+        if mode in case["modes"]
+        or (include_model and "model" in case["modes"] and case.get("provider") == provider)
     ]
     results = []
     params = StdioServerParameters(
@@ -103,7 +106,8 @@ async def exercise(mode, env, workspace, adapter=None, include_model=False):
                         arguments["expected_project"] = state.structured_content["project_id"]
                     if arguments.get("lease_id") == "$lease" or needs_lease:
                         arguments["lease_id"] = lease_id
-                reply = await session.call_tool(case["tool"], arguments)
+                reply = await session.call_tool(case["tool"], arguments,
+                                                read_timeout_seconds=case.get("timeout_seconds"))
                 if not reply.is_error and case["tool"] == "session_control":
                     if arguments.get("action") == "claim":
                         lease_id = reply.structured_content["lease_id"]
@@ -299,6 +303,16 @@ def main():
         command.extend(["--", sys.executable, "-m", f"cavi_{APP}_mcp.server"])
         with (output / "mcpeval.json").open("w") as stream:
             evaluated = subprocess.run(command, env=env, cwd=ROOT, stdout=stream, check=False)
+        exit_code = evaluated.returncode
+        if args.mode == "protocol":
+            # The core tool profile has its own, smaller discovery and token budget.
+            profile = [str(evaluator), "probe", "--server", f"{APP}-core-profile", "--manifest",
+                       str(ROOT / "evals/profile.manifest.json"), "--format", "json", "--gate-only",
+                       "--", sys.executable, "-m", f"cavi_{APP}_mcp.server"]
+            with (output / "mcpeval.profile.json").open("w") as stream:
+                exit_code = exit_code or subprocess.run(
+                    profile, env={**env, "CAVI_BLENDER_TOOLS": "core"}, cwd=ROOT, stdout=stream,
+                    check=False).returncode
         failed = [case for case in results if not case["passed"]]
         print(
             json.dumps(
@@ -306,13 +320,13 @@ def main():
                     "mode": args.mode,
                     "passed": len(results) - len(failed),
                     "failed": failed,
-                    "mcpeval_exit": evaluated.returncode,
+                    "mcpeval_exit": exit_code,
                     "artifacts": str(output),
                 },
                 indent=2,
             )
         )
-        if failed or evaluated.returncode:
+        if failed or exit_code:
             raise SystemExit(1)
 
 

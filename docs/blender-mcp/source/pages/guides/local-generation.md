@@ -156,6 +156,12 @@ positions per face, so the server checks the generated GLB against Blender's
 import limits before publishing it. `high` needs mlx-agent 0.17.0 or newer, and
 one run takes about 32 minutes. The other providers refuse it.
 
+While a generation or panorama runs, the server sends a progress notification
+every 30 seconds to clients that asked for progress, so a long run does not look
+idle. One local model job runs per workspace at a time; another request fails
+at once until it returns. Cancelling the request stops the worker, and nothing
+is published.
+
 | Provider | `default` | `fast` |
 | --- | --- | --- |
 | `triposg-mlx` (32-bit) | 150 s | 41 s |

@@ -1,5 +1,7 @@
 """Optional offline image-to-mesh worker; no downloads or account access."""
 
+import asyncio
+import contextlib
 import hashlib
 import json
 import math
@@ -12,9 +14,13 @@ from pathlib import Path
 from cavi_mcp_core import proc
 from cavi_mcp_core import workspace as core_workspace
 
+from .client import process_alive
 from .importing import MAX_BYTES, MAX_GEOMETRY, inspect_glb
 from .paths import destination
 
+# One local model job per workspace; the holder's pid is written inside.
+LOCK = ".cavi-generation.lock"
+CANCEL_POLL_SECONDS = 0.25
 # Atlas export duplicates each triangle corner.
 ATLAS_MAX_FACES = min(180_000, MAX_GEOMETRY // 3)
 # Built-in defaults. Each named value is read from CAVI_<PROVIDER>_<QUALITY>_<NAME>, then CAVI_<PROVIDER>_<NAME>;
@@ -121,22 +127,69 @@ def envelope_error(result):
         return None
 
 
-def run(command, env, timeout, deadline, describe=None):
+def run(command, env, timeout, deadline, describe=None, cancel=None):
     left = deadline - time.monotonic()
     try:
         if left <= 0:
             raise TimeoutError
-        result = proc.run_sync(command, left, env=env)
+        if cancel is None:
+            result = proc.run_sync(command, left, env=env)
+        else:
+            result = asyncio.run(_cancellable(command, left, env, cancel))
     except TimeoutError as exc:
         raise RuntimeError(
             f"Local reconstruction exceeded {timeout} seconds; no asset published"
         ) from exc
+    except asyncio.CancelledError as exc:
+        raise RuntimeError("Local generation was cancelled; its worker was stopped and no asset published") from exc
     if result.returncode:
         detail = (describe and describe(result)) or proc.diagnostics(result)
         raise RuntimeError(
             f"Local reconstruction failed (exit {result.returncode}): {detail[-2000:]}"
         )
     return result
+
+
+async def _cancellable(command, timeout, env, cancel):
+    """``proc.run`` that also stops the worker's process group once ``cancel`` is set."""
+    task = asyncio.ensure_future(proc.run(command, timeout, env=env))
+    while not task.done():
+        if cancel.is_set():
+            task.cancel()
+            break
+        await asyncio.wait({task}, timeout=CANCEL_POLL_SECONDS)
+    return await task
+
+
+@contextlib.contextmanager
+def exclusive(workspace):
+    """Hold the workspace's local-model lock: one generation or panorama runs at a time."""
+    lock = Path(workspace) / LOCK
+    for attempt in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            break
+        except FileExistsError:
+            if attempt or _holder_alive(lock):
+                raise RuntimeError("A local generation is already running in this workspace; "
+                                   "wait for its result before starting another") from None
+            with contextlib.suppress(FileNotFoundError):
+                lock.unlink()
+    with os.fdopen(fd, "w") as stream:
+        stream.write(str(os.getpid()))
+    try:
+        yield
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            lock.unlink()
+
+
+def _holder_alive(lock):
+    try:
+        pid = int(lock.read_text())
+    except (OSError, ValueError):
+        return True  # Still being written or unreadable: treat it as held.
+    return pid > 0 and process_alive(pid)
 
 
 def mlx_options(settings, quality):
@@ -153,15 +206,16 @@ def mlx_options(settings, quality):
 
 
 def mlx_mesh(settings, configured, source, generated, env, timeout, deadline, quality, options, max_faces,
-             views=(), guide=None, bbox=None):
+             views=(), guide=None, bbox=None, cancel=None):
     """Frame the images for the model, then run the mlx-agent mesh command."""
     framed = generated.with_name("framed.png")
     frame = Path(__file__).with_name(settings["frame"])
-    run([configured["PYTHON"], str(frame), str(source), str(framed)], env, timeout, deadline)
+    run([configured["PYTHON"], str(frame), str(source), str(framed)], env, timeout, deadline, cancel=cancel)
     extra = []
     for index, view in enumerate(views):
         framed_view = generated.with_name(f"view-{index}.png")
-        run([configured["PYTHON"], str(frame), str(view), str(framed_view)], env, timeout, deadline)
+        run([configured["PYTHON"], str(frame), str(view), str(framed_view)], env, timeout, deadline,
+            cancel=cancel)
         extra += ["--view", str(framed_view)]
     if guide is not None:
         extra += ["--guide", str(guide)]
@@ -186,7 +240,7 @@ def mlx_mesh(settings, configured, source, generated, env, timeout, deadline, qu
         str(agent_timeout),
         "--json",
     ]
-    result = run(command, env, timeout, deadline, envelope_error)
+    result = run(command, env, timeout, deadline, envelope_error, cancel)
     try:
         envelope = json.loads(result.stdout)
         if envelope["status"] != "ok":
@@ -237,7 +291,8 @@ def inside(workspace, relative, suffixes, limit, message):
     return resolved
 
 
-def generate(workspace, image, path, resolution=None, quality=None, views=None, guide=None, bbox=None):
+def generate(workspace, image, path, resolution=None, quality=None, views=None, guide=None, bbox=None,
+             cancel=None):
     provider = os.environ.get("CAVI_GENERATION_PROVIDER", "triposr")
     if provider not in PROVIDERS:
         raise ValueError(
@@ -310,11 +365,11 @@ def generate(workspace, image, path, resolution=None, quality=None, views=None, 
         OMP_NUM_THREADS=str(threads),
     )
     deadline = time.monotonic() + timeout
-    with tempfile.TemporaryDirectory(prefix=".cavi-generation-", dir=workspace) as temporary:
+    with exclusive(workspace), tempfile.TemporaryDirectory(prefix=".cavi-generation-", dir=workspace) as temporary:
         generated = Path(temporary) / "mesh.glb"
         if "frame" in settings:
             report = mlx_mesh(settings, configured, source, generated, env, timeout, deadline, quality,
-                              options, max_faces, views, guide, bbox)
+                              options, max_faces, views, guide, bbox, cancel)
         else:
             command = [
                 configured["PYTHON"],
@@ -323,7 +378,7 @@ def generate(workspace, image, path, resolution=None, quality=None, views=None, 
                 str(generated),
                 json.dumps(worker_options),
             ]
-            report = json.loads(run(command, env, timeout, deadline).stdout)
+            report = json.loads(run(command, env, timeout, deadline, cancel=cancel).stdout)
         if not generated.is_file():
             raise RuntimeError("Reconstruction did not produce a GLB")
         size = generated.stat().st_size

@@ -34,6 +34,10 @@ def clone_graph(source, name=None):
                     mappings[original]=clone
                     pending.append(clone)
                 node.node_tree=mappings[original]
+        # Native copies keep stale socket availability until their trees are updated.
+        for tree in (material.node_tree, *groups):
+            if tree is not None:
+                tree.interface_update(bpy.context)
         if name is not None:
             material.name=name
             if material.name!=name or material.library is not None:

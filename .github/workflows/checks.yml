@@ -132,99 +132,11 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run -a npm run eval:core
-      - name: Check the extension in interactive Blender
+      - name: Run every native Blender check
         if: needs.merged-pr.outputs.tested != 'true'
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run -a uv run --locked python tests/native_extension_mcp.py --blender "$(command -v blender)"
-      - name: Check saved project switching
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_open_project_mcp.py --blender "$(command -v blender)"
-      - name: Check Rigify rig generation
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: blender --background --factory-startup --python-exit-code 1 --python tests/blender_rigify.py
-      - name: Check sculpt, graphs, physics, hair and volumes
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: blender --background --factory-startup --python-exit-code 1 --python tests/blender_domains.py
-      - name: Check mesh quality, clearance and preview framing
-        if: needs.merged-pr.outputs.tested != 'true'
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
-        run: |
-          mkdir "$RUNNER_TEMP/preview-framing"
-          for check in quality clearance preview_framing; do
-            xvfb-run -a blender --background --factory-startup --python-exit-code 1 \
-              --python "tests/blender_$check.py" -- "$RUNNER_TEMP/preview-framing"
-          done
-      - name: Check face-region modeling
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_mesh_regions_mcp.py --blender "$(command -v blender)"
-      - name: Check selected-face UV layout
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_uv_regions_mcp.py --blender "$(command -v blender)"
-      - name: Check seam-based UV layout
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_seam_uv_mcp.py --blender "$(command -v blender)"
-      - name: Check selected-face texture density
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_uv_density_mcp.py --blender "$(command -v blender)"
-      - name: Check source vertex translation
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_vertex_edit_mcp.py --blender "$(command -v blender)"
-      - name: Check connected proportional editing
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_vertex_falloff_mcp.py --blender "$(command -v blender)"
-      - name: Check symmetric source editing
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_vertex_symmetry_mcp.py --blender "$(command -v blender)"
-      - name: Check source and posed surface picking
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_surface_pick_mcp.py --blender "$(command -v blender)"
-      - name: Check rendered camera pixel picking
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_camera_pick_mcp.py --blender "$(command -v blender)"
-      - name: Check scene surface discovery
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_scene_pick_mcp.py --blender "$(command -v blender)"
-      - name: Check evaluated scene placement
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_scene_spatial_mcp.py --blender "$(command -v blender)"
-      - name: Check rendered geometry identities
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_geometry_identity_mcp.py --blender "$(command -v blender)"
-      - name: Check object deletion and shared data
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_object_delete_mcp.py --blender "$(command -v blender)"
-      - name: Check source-face material assignment
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_face_material_mcp.py --blender "$(command -v blender)"
-      - name: Check connected source-face queries
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_face_region_mcp.py --blender "$(command -v blender)"
-      - name: Check source UV island editing
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_uv_island_mcp.py --blender "$(command -v blender)"
-      - name: Check named modifier editing
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_modifier_mcp.py --blender "$(command -v blender)"
-      - name: Check shader link editing
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_shader_link_mcp.py --blender "$(command -v blender)"
-      - name: Check native shader node creation
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_shader_node_mcp.py --blender "$(command -v blender)"
-      - name: Check native shader ramps
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_shader_ramp_mcp.py --blender "$(command -v blender)"
-      - name: Check existing shader node controls
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_shader_control_mcp.py --blender "$(command -v blender)"
-      - name: Check native shader group instances
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_shader_group_mcp.py --blender "$(command -v blender)"
-      - name: Check native shader function authoring
-        if: needs.merged-pr.outputs.tested != 'true'
-        run: uv run --locked python tests/native_shader_group_author_mcp.py --blender "$(command -v blender)"
+        run: xvfb-run -a uv run --locked python tests/run_native.py
       - uses: actions/upload-artifact@v7
         if: always() && needs.merged-pr.outputs.tested != 'true'
         with:
