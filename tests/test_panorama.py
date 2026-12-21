@@ -5,6 +5,7 @@ import os
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -182,6 +183,26 @@ class PanoramaTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(RuntimeError, "CAVI_IMAGE_MLX_PYTHON"):
             panorama(self.work, "meadow", "sky.png")
         self.assert_nothing_published()
+
+    def test_cancellation_during_output_validation_leaves_the_destination_available(self):
+        cancel = threading.Event()
+        stat = Path.stat
+
+        def cancel_after_stat(path, *args, **kwargs):
+            result = stat(path, *args, **kwargs)
+            if path.name == "panorama.png" and path.parent.name.startswith(".cavi-panorama-"):
+                cancel.set()
+            return result
+
+        with (
+            patch.dict(os.environ, self.settings),
+            patch.object(Path, "stat", cancel_after_stat),
+            self.assertRaisesRegex(RuntimeError, "cancelled"),
+        ):
+            panorama(self.work, "meadow", "sky.png", cancel=cancel)
+        self.assert_nothing_published()
+        self.generate()
+        self.assertTrue((self.work / "sky.png").is_file())
 
     def test_the_server_routes_a_prompt_to_the_panorama(self):
         settings = {**self.settings, "CAVI_BLENDER_WORKSPACE": str(self.work)}

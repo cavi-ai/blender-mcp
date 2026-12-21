@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import fcntl
 import hashlib
 import json
 import math
@@ -14,11 +15,10 @@ from pathlib import Path
 from cavi_mcp_core import proc
 from cavi_mcp_core import workspace as core_workspace
 
-from .client import process_alive
 from .importing import MAX_BYTES, MAX_GEOMETRY, inspect_glb
 from .paths import destination
 
-# One local model job per workspace; the holder's pid is written inside.
+# Keep one inode per workspace so opening and locking always target the same file.
 LOCK = ".cavi-generation.lock"
 CANCEL_POLL_SECONDS = 0.25
 # Atlas export duplicates each triangle corner.
@@ -164,32 +164,23 @@ async def _cancellable(command, timeout, env, cancel):
 @contextlib.contextmanager
 def exclusive(workspace):
     """Hold the workspace's local-model lock: one generation or panorama runs at a time."""
-    lock = Path(workspace) / LOCK
-    for attempt in range(2):
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            break
-        except FileExistsError:
-            if attempt or _holder_alive(lock):
-                raise RuntimeError("A local generation is already running in this workspace; "
-                                   "wait for its result before starting another") from None
-            with contextlib.suppress(FileNotFoundError):
-                lock.unlink()
-    with os.fdopen(fd, "w") as stream:
-        stream.write(str(os.getpid()))
+    fd = os.open(Path(workspace) / LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("A local generation is already running in this workspace; "
+                               "wait for its result before starting another") from None
         yield
     finally:
-        with contextlib.suppress(FileNotFoundError):
-            lock.unlink()
+        os.close(fd)
 
 
-def _holder_alive(lock):
-    try:
-        pid = int(lock.read_text())
-    except (OSError, ValueError):
-        return True  # Still being written or unreadable: treat it as held.
-    return pid > 0 and process_alive(pid)
+def publish_asset(source, target, cancel):
+    """Commit the validated output without replacing an existing destination."""
+    if cancel is not None and cancel.is_set():
+        raise RuntimeError("Local generation was cancelled; no asset published")
+    os.link(source, target)
 
 
 def mlx_options(settings, quality):
@@ -391,6 +382,5 @@ def generate(workspace, image, path, resolution=None, quality=None, views=None, 
                 inspect_glb(temporary, generated.name)
             except ValueError as exc:
                 raise RuntimeError(f"Reconstruction GLB cannot be imported: {exc}") from exc
-        # Publish without replacing an existing destination, even if another writer won the race.
-        os.link(generated, target)
+        publish_asset(generated, target, cancel)
     return {**report, "path": str(target), "bytes": target.stat().st_size}

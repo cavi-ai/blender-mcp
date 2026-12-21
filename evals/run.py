@@ -29,18 +29,19 @@ def pointer(value, path):
     return value
 
 
-async def exercise(mode, env, workspace, adapter=None, include_model=False):
-    corpus = json.loads((ROOT / "evals/cases.json").read_text())
-    if len({case["id"] for case in corpus}) != len(corpus):
-        raise ValueError("Corpus case IDs must be unique")
-    provider = os.environ.get("CAVI_GENERATION_PROVIDER", "triposr")
-    # Model cases run only against the configured local provider.
+def select_cases(corpus, mode, provider, include_model):
     selected = [
         case
         for case in corpus
-        if mode in case["modes"]
+        if (mode in case["modes"] and case.get("provider", provider) == provider)
         or (include_model and "model" in case["modes"] and case.get("provider") == provider)
     ]
+    if include_model and not any("model" in case["modes"] for case in selected):
+        raise ValueError(f"No model evaluation case for CAVI_GENERATION_PROVIDER={provider!r}")
+    return selected
+
+
+async def exercise(mode, env, workspace, corpus, selected, adapter=None):
     results = []
     params = StdioServerParameters(
         command=sys.executable, args=["-m", f"cavi_{APP}_mcp.server"], env=env
@@ -175,6 +176,15 @@ def main():
     args = parser.parse_args()
     if args.model_image and (args.mode != "native" or not args.model_image.is_file()):
         parser.error("--model-image requires native mode and an existing image")
+    env = dict(os.environ)
+    provider = env.get("CAVI_GENERATION_PROVIDER", "triposr")
+    corpus = json.loads((ROOT / "evals/cases.json").read_text())
+    if len({case["id"] for case in corpus}) != len(corpus):
+        raise ValueError("Corpus case IDs must be unique")
+    try:
+        selected = select_cases(corpus, args.mode, provider, include_model=bool(args.model_image))
+    except ValueError as exc:
+        parser.error(str(exc))
     evaluator = shutil.which(os.environ.get(
         "MCPEVAL_EXECUTABLE", str(ROOT / "node_modules/.bin/mcpeval")))
     if not evaluator:
@@ -216,7 +226,6 @@ def main():
         (workspace / path).write_bytes(content)
     (workspace / "color.png").write_bytes(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'))
     (workspace / "existing").mkdir()
-    env = dict(os.environ)
     env.update(
         {
             "MCPEVAL_HOME": str(output / "store"),
@@ -269,7 +278,7 @@ def main():
                     f"Blender bridge did not start; inspect {output / 'blender.log'}"
                 )
         results = asyncio.run(
-            exercise(args.mode, env, workspace, adapter, include_model=bool(args.model_image))
+            exercise(args.mode, env, workspace, corpus, selected, adapter)
         )
         report = {
             "mode": args.mode,

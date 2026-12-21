@@ -547,13 +547,20 @@ class TripoSGMlxTests(unittest.TestCase):
         self.assertFalse(_alive(int(agent.read_text())), "The cancelled agent kept running")
         self.assert_nothing_published()
         self.assertFalse((self.work / "other.glb").exists())
-        self.assertFalse((self.work / generation.LOCK).exists())
-
-    def test_a_lock_left_by_a_dead_process_does_not_block_generation(self):
-        (self.work / generation.LOCK).write_text("999999")
         self.generate()
         self.assertTrue((self.work / "mesh.glb").is_file())
-        self.assertFalse((self.work / generation.LOCK).exists())
+
+    def test_a_lock_left_by_a_dead_process_does_not_block_generation(self):
+        lock = self.work / generation.LOCK
+        lock.write_text("999999")
+        inode = lock.stat().st_ino
+        with generation.exclusive(self.work):
+            self.assertEqual(lock.stat().st_ino, inode)
+            with self.assertRaisesRegex(RuntimeError, "already running"):
+                self.generate()
+        self.generate()
+        self.assertTrue((self.work / "mesh.glb").is_file())
+        self.assertEqual(lock.stat().st_ino, inode)
 
     def test_a_hung_agent_is_stopped_at_the_timeout(self):
         with (
@@ -640,6 +647,24 @@ class Trellis2MlxTests(TripoSGMlxTests):
         with self.assertRaisesRegex(RuntimeError, "GLB cannot be imported.*geometry exceeds the import budget"):
             self.generate("over_budget_glb", quality="high", FAKE_AGENT_QUALITY="high")
         self.assert_nothing_published()
+
+    def test_cancellation_during_glb_preflight_leaves_the_destination_available(self):
+        cancel = threading.Event()
+
+        def inspect_then_cancel(*args):
+            report = inspect_glb(*args)
+            cancel.set()
+            return report
+
+        with (
+            patch.dict(os.environ, self.settings("ok", FAKE_AGENT_QUALITY="high")),
+            patch.object(generation, "inspect_glb", side_effect=inspect_then_cancel),
+            self.assertRaisesRegex(RuntimeError, "cancelled"),
+        ):
+            generate(self.work, "input.png", "mesh.glb", quality="high", cancel=cancel)
+        self.assert_nothing_published()
+        self.generate(quality="high", FAKE_AGENT_QUALITY="high")
+        self.assertTrue((self.work / "mesh.glb").is_file())
 
     def test_the_tool_schema_offers_the_high_tier(self):
         settings = {**self.settings("ok", FAKE_AGENT_QUALITY="high"), "CAVI_BLENDER_WORKSPACE": str(self.work)}

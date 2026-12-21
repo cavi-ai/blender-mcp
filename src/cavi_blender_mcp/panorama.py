@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .generation import envelope_error, exclusive, run, tunable
+from .generation import envelope_error, exclusive, publish_asset, run, tunable
 from .paths import destination
 
 PREFIX = "CAVI_IMAGE_MLX"
@@ -78,7 +78,7 @@ def panorama(workspace, prompt, path, quality=None, cancel=None):
             env, timeout, deadline, cancel=cancel)
         if not wrapped.is_file() or not 0 < wrapped.stat().st_size <= 64 * 1024 * 1024:
             raise RuntimeError("Panorama generation did not produce a bounded image")
-        os.link(wrapped, target)
+        publish_asset(wrapped, target, cancel)
     report = {"provider": "mlx-image", "width": width, "height": height, "steps": steps,
               "quality": quality, "seam_band": band, "seconds": seconds,
               "prompt_sha256": hashlib.sha256(prompt.strip().encode()).hexdigest(),

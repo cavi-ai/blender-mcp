@@ -2095,16 +2095,17 @@
     "arguments": {
       "action": "generate",
       "image": "color.png",
-      "path": "generated-high.glb",
+      "path": "rejected-high.glb",
       "quality": "high"
     },
     "kind": "invalid",
     "modes": [
       "native"
     ],
+    "provider": "triposr",
     "error": "quality tiers apply only",
     "absent": [
-      "generated-high.glb"
+      "rejected-high.glb"
     ]
   },
   {
@@ -2113,7 +2114,7 @@
     "arguments": {
       "action": "generate",
       "image": "color.png",
-      "path": "generated-bbox.glb",
+      "path": "rejected-bbox.glb",
       "bbox": [
         1,
         1,
@@ -2124,9 +2125,10 @@
     "modes": [
       "native"
     ],
+    "provider": "triposr",
     "error": "bbox apply only",
     "absent": [
-      "generated-bbox.glb"
+      "rejected-bbox.glb"
     ]
   },
   {
