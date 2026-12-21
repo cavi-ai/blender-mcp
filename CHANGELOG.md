@@ -7,6 +7,8 @@ adds its lines under Unreleased and never edits a version.
 
 ## Unreleased
 
+## 0.61.0 - 2026-12-21
+
 ### Added
 
 - `inspect_mesh_quality` `topology` reports inconsistent winding edges, coincident vertex pairs, sliver triangles and self-intersecting face pairs with up to 32 examples each, and marks budget-limited searches incomplete.

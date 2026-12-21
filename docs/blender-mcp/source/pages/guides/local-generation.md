@@ -153,7 +153,8 @@ is the setting described above. The other providers refuse `fast`.
 `quality="high"` runs `trellis2-mlx` at resolution 1024 with the checkpoint's
 own sampler steps and at most 166,666 faces. Textured output can store three
 positions per face, so the server checks the generated GLB against Blender's
-import limits before publishing it. The other providers refuse `high`.
+import limits before publishing it. `high` needs mlx-agent 0.17.0 or newer, and
+one run takes about 32 minutes. The other providers refuse it.
 
 | Provider | `default` | `fast` |
 | --- | --- | --- |
@@ -170,10 +171,9 @@ the generated mesh is written in the guide's own position and size. Other
 providers refuse both. The result adds `views`, `guided`, `view_sha256` and,
 with a guide, `guide_sha256`.
 
-`trellis2-mlx` takes `bbox` with an mlx-agent build that includes
-[TRELLIS.2 bounding-box support](https://github.com/cavi-ai/mlx-agent/pull/233)
-and the `mlx-3d` backend installed or updated with that build. Check that the
-configured launcher lists `--bbox`:
+`trellis2-mlx` takes `bbox` with mlx-agent 0.17.0 or newer and the `mlx-3d`
+backend installed or updated with that release. Check that the configured
+launcher lists `--bbox`:
 
 ```bash
 "$CAVI_TRELLIS2_MLX_PYTHON" "$CAVI_TRELLIS2_MLX_AGENT" convert mesh --help

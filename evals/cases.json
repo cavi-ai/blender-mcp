@@ -2051,6 +2051,46 @@
     "error": "workspace"
   },
   {
+    "id": "generate-high-wrong-provider",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "generate",
+      "image": "color.png",
+      "path": "generated-high.glb",
+      "quality": "high"
+    },
+    "kind": "invalid",
+    "modes": [
+      "native"
+    ],
+    "error": "quality tiers apply only",
+    "absent": [
+      "generated-high.glb"
+    ]
+  },
+  {
+    "id": "generate-bbox-wrong-provider",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "generate",
+      "image": "color.png",
+      "path": "generated-bbox.glb",
+      "bbox": [
+        1,
+        1,
+        2
+      ]
+    },
+    "kind": "invalid",
+    "modes": [
+      "native"
+    ],
+    "error": "bbox apply only",
+    "absent": [
+      "generated-bbox.glb"
+    ]
+  },
+  {
     "id": "import-empty-name",
     "tool": "asset_io",
     "arguments": {
@@ -3319,6 +3359,10 @@
     },
     "required": [
       "/objects/0/checks/topology/non_manifold_edges",
+      "/objects/0/checks/topology/inconsistent_winding_edges",
+      "/objects/0/checks/topology/coincident_vertex_pairs",
+      "/objects/0/checks/topology/sliver_triangles",
+      "/objects/0/checks/topology/self_intersecting_face_pairs",
       "/objects/0/checks/lightmap/overlap_ratio"
     ]
   },

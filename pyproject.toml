@@ -29,8 +29,10 @@ dependencies = ["anyio>=4.5,<5", "cavi-mcp-core>=0.1.5,<0.2", "mcp>=2.3,<3", "py
 
 [project.urls]
 Homepage = "https://cavi-ai.xyz/products/blender-mcp/"
+Repository = "https://github.com/cavi-ai/blender-mcp"
+Issues = "https://github.com/cavi-ai/blender-mcp/issues"
 Documentation = "https://cavi-ai.xyz/docs/blender-mcp/"
-Issues = "https://cavi-ai.xyz/about/"
+Changelog = "https://github.com/cavi-ai/blender-mcp/blob/main/CHANGELOG.md"
 
 [project.scripts]
 cavi-blender-mcp = "cavi_blender_mcp.server:main"
