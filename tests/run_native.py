@@ -12,6 +12,7 @@ from pathlib import Path
 from cavi_mcp_core.proc import run_sync
 
 TESTS = Path(__file__).resolve().parent
+GOLDEN = TESTS / "blender_golden.py"
 # These scripts take the server's Python; every other blender_*.py takes an empty folder.
 PYTHON_ARGUMENT = {"blender_headless.py", "blender_runtime.py"}
 
@@ -55,8 +56,13 @@ def main():
     parser.add_argument("--timeout", type=float, default=600)
     args = parser.parse_args()
     selected = scripts(args.names)
+    results = []
+    if GOLDEN in selected:
+        # Measure the lightmap time budget without other Blender instances competing for CPU.
+        selected.remove(GOLDEN)
+        results.append(check(GOLDEN, args.blender, args.timeout))
     with ThreadPoolExecutor(max(1, args.jobs)) as pool:
-        results = list(pool.map(lambda script: check(script, args.blender, args.timeout), selected))
+        results.extend(pool.map(lambda script: check(script, args.blender, args.timeout), selected))
     failures = [result for result in results if result[1]]
     for name, failed, seconds, output in results:
         print(f"{'FAIL' if failed else 'ok  '} {seconds:6.1f}s {name}", flush=True)
