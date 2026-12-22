@@ -9,7 +9,7 @@ import bpy
 from mathutils import Vector
 
 from .blender_lookup import MAX_MODIFIERS, info, new_name, obj, selected
-from .importing import workspace_bytes
+from .importing import max_bytes, workspace_bytes
 
 MAX_GRAPH_NODES = 64
 MAX_GRAPH_LINKS = 128
@@ -506,7 +506,8 @@ def _drop_created(objects, volumes):
 
 def import_vdb(path, name, workspace):
     label = _import_name(name)
-    file_path, data = workspace_bytes(workspace, path, {".vdb"}, "OpenVDB", limit=VDB_LIMIT)
+    limit = min(max_bytes(), VDB_LIMIT)
+    file_path, data = workspace_bytes(workspace, path, {".vdb"}, "OpenVDB", limit=limit)
     if len(data) < 8 or int.from_bytes(data[:8], "little") != VDB_MAGIC:
         raise ValueError("Expected an OpenVDB file")
     previous, previous_volumes = set(bpy.data.objects), set(bpy.data.volumes)
@@ -527,7 +528,7 @@ def import_vdb(path, name, workspace):
             names = [grid.name for grid in volume.data.grids]
             if not names:
                 raise ValueError("Volume file has no grids")
-            checked_path, checked_data = workspace_bytes(workspace, path, {".vdb"}, "OpenVDB", limit=VDB_LIMIT)
+            checked_path, checked_data = workspace_bytes(workspace, path, {".vdb"}, "OpenVDB", limit=limit)
             if checked_path != file_path or checked_data != data:
                 raise ValueError("Volume source changed during import")
             volume.data.filepath = str(file_path)

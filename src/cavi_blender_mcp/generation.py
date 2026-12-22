@@ -15,7 +15,7 @@ from pathlib import Path
 from cavi_mcp_core import proc
 from cavi_mcp_core import workspace as core_workspace
 
-from .importing import MAX_BYTES, MAX_GEOMETRY, inspect_glb
+from .importing import MAX_GEOMETRY, inspect_glb, max_bytes
 from .paths import destination
 
 # Keep one inode per workspace so opening and locking always target the same file.
@@ -317,9 +317,10 @@ def generate(workspace, image, path, resolution=None, quality=None, views=None, 
         raise ValueError(f"Provide at most {MAX_VIEWS} views")
     views = [inside(workspace, view, IMAGES, 16 * 1024 * 1024,
                     "Each view must be a workspace PNG, JPEG or WebP image of at most 16 MiB") for view in views]
+    limit = max_bytes()
     if guide is not None:
-        guide = inside(workspace, guide, {".glb"}, 64 * 1024 * 1024,
-                       "The guide must be a workspace GLB of at most 64 MiB")
+        guide = inside(workspace, guide, {".glb"}, limit,
+                       f"The guide must be a workspace GLB of at most {limit} bytes")
     target = destination(workspace, path, {".glb"})
     if resolution is not None and provider != "triposr":
         raise ValueError("Resolution applies only to the TripoSR provider")
@@ -375,11 +376,11 @@ def generate(workspace, image, path, resolution=None, quality=None, views=None, 
         size = generated.stat().st_size
         if not size:
             raise RuntimeError("Reconstruction did not produce a GLB")
-        if size > MAX_BYTES:
-            raise RuntimeError(f"Reconstruction GLB is {size} bytes; maximum is {MAX_BYTES} bytes")
+        if size > limit:
+            raise RuntimeError(f"Reconstruction GLB is {size} bytes; maximum is {limit} bytes")
         if quality == "high":
             try:
-                inspect_glb(temporary, generated.name)
+                inspect_glb(temporary, generated.name, limit=limit)
             except ValueError as exc:
                 raise RuntimeError(f"Reconstruction GLB cannot be imported: {exc}") from exc
         publish_asset(generated, target, cancel)

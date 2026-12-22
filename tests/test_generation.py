@@ -70,6 +70,16 @@ class GenerationTests(unittest.TestCase):
                     generate(work, image, "mesh.glb", 128)
             self.assertEqual(outside.read_bytes(), b"private")
 
+    def test_invalid_source_cap_is_rejected_before_provider_setup_without_a_guide(self):
+        with tempfile.TemporaryDirectory() as folder:
+            workspace = Path(folder)
+            Image.new("RGB", (8, 8)).save(workspace / "input.png")
+            with (
+                patch.dict(os.environ, {"CAVI_BLENDER_SOURCE_MAX_BYTES": "0"}, clear=True),
+                self.assertRaisesRegex(ValueError, "CAVI_BLENDER_SOURCE_MAX_BYTES"),
+            ):
+                generate(workspace, "input.png", "mesh.glb")
+
     def test_existing_output_is_preserved_before_model_loading(self):
         with tempfile.TemporaryDirectory() as root:
             work = Path(root)
@@ -651,8 +661,8 @@ class Trellis2MlxTests(TripoSGMlxTests):
     def test_cancellation_during_glb_preflight_leaves_the_destination_available(self):
         cancel = threading.Event()
 
-        def inspect_then_cancel(*args):
-            report = inspect_glb(*args)
+        def inspect_then_cancel(*args, **kwargs):
+            report = inspect_glb(*args, **kwargs)
             cancel.set()
             return report
 
@@ -680,6 +690,11 @@ class Trellis2MlxTests(TripoSGMlxTests):
     def test_oversized_output_reports_actual_bytes(self):
         with self.assertRaisesRegex(RuntimeError, "67108865.*67108864"):
             self.generate("oversized_file")
+        self.assert_nothing_published()
+
+    def test_oversized_output_uses_the_configured_byte_cap(self):
+        with self.assertRaisesRegex(RuntimeError, "maximum is 1 bytes"):
+            self.generate(CAVI_BLENDER_SOURCE_MAX_BYTES="1")
         self.assert_nothing_published()
 
     def test_an_opaque_plain_background_reaches_the_agent_as_alpha(self):

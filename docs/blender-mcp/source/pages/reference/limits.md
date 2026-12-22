@@ -103,7 +103,7 @@ Long operations: `remesh_quad`, `lod_chain` and `bake_map`.
 
 | Limit | Value |
 | --- | --- |
-| Source file | 64 MiB |
+| Source file | `CAVI_BLENDER_SOURCE_MAX_BYTES` (default 64 MiB) |
 | GLB nodes | 1,000 |
 | GLB vertices and triangles | 500,000 |
 | GLB skins | 16 |
@@ -171,7 +171,7 @@ Long operations: `remesh_quad`, `lod_chain` and `bake_map`.
 | Input dimensions | 4096 pixels per side |
 | Resolution | 64–192 |
 | Timeout | 180 seconds |
-| Output GLB | 64 MiB |
+| Output GLB | `CAVI_BLENDER_SOURCE_MAX_BYTES` (default 64 MiB) |
 | Output faces | 500,000 |
 
 ## Ownership
