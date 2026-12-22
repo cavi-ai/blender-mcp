@@ -63,3 +63,25 @@ class SourceMaxBytesTests(unittest.TestCase):
                 inspect_glb(root, "prop.glb")
             with patch.dict(os.environ, {"CAVI_BLENDER_SOURCE_MAX_BYTES": str(size)}):
                 self.assertEqual(inspect_glb(root, "prop.glb")["bytes"], size)
+
+    def test_file_ceiling_does_not_limit_expanded_accessors(self):
+        document = triangle()
+        document["bufferViews"] = [
+            {"buffer": 0, "byteLength": 3},
+            {"buffer": 0, "byteOffset": 4, "byteLength": 36},
+        ]
+        document["accessors"][0].update(count=300, sparse={
+            "count": 3,
+            "indices": {"bufferView": 0, "componentType": 5121},
+            "values": {"bufferView": 1},
+        })
+        del document["accessors"][0]["bufferView"]
+        binary = bytes((0, 1, 2, 0)) + struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0) + bytes(4)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "sparse.glb"
+            write_glb(path, document, binary)
+            size = path.stat().st_size
+            self.assertLess(size, 300 * 12)
+            with patch.dict(os.environ, {"CAVI_BLENDER_SOURCE_MAX_BYTES": str(size)}):
+                self.assertEqual(inspect_glb(root, path.name)["bytes"], size)

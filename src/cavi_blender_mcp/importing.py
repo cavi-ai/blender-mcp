@@ -32,6 +32,7 @@ def max_bytes():
 
 
 MAX_GEOMETRY = 500_000
+MAX_ACCESSOR_BYTES = 64 * 1024 * 1024
 MAX_SKINS = 16
 MAX_JOINTS = 512
 MAX_TOTAL_JOINTS = 1024
@@ -117,10 +118,11 @@ def image_size(data):
     raise ValueError("Embedded image must be a bounded PNG or JPEG")
 
 
-def inspect_glb(workspace, name):
-    path, data = workspace_bytes(workspace, name, {".glb"}, "GLB")
-    limit = max_bytes()
-    if not 20 <= len(data) <= limit:
+def inspect_glb(workspace, name, *, limit=None):
+    if limit is None:
+        limit = max_bytes()
+    path, data = workspace_bytes(workspace, name, {".glb"}, "GLB", limit=limit)
+    if len(data) < 20:
         raise ValueError(f"GLB must be at most {limit} bytes")
     magic, version, size = struct.unpack("<4sII", data[:12])
     if magic != b"glTF" or version != 2 or size != len(data):
@@ -225,7 +227,7 @@ def inspect_glb(workspace, name):
         if kind not in components or component not in byte_sizes:
             raise ValueError("Invalid geometry accessor metadata")
         allocated += count * components[kind] * byte_sizes[component]
-    if allocated > max_bytes():
+    if allocated > MAX_ACCESSOR_BYTES:
         raise ValueError("Declared geometry exceeds the import budget")
 
     def accessor_at(index):

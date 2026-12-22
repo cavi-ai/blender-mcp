@@ -1,5 +1,6 @@
 """Run with Blender --background --factory-startup --python-exit-code 1 --python tests/blender_domains.py."""
 
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -163,6 +164,22 @@ bpy.context.view_layer.update()
 vdb_path = workspace / "density.vdb"
 evaluated = source.evaluated_get(bpy.context.evaluated_depsgraph_get())
 assert evaluated.data.grids.save(str(vdb_path))
+cap = "CAVI_BLENDER_SOURCE_MAX_BYTES"
+limit = vdb_path.stat().st_size - 1
+previous_cap = os.environ.get(cap)
+os.environ[cap] = str(limit)
+try:
+    call("import_vdb", path=vdb_path.name, name="Oversized")
+except ValueError as exc:
+    assert f"at most {limit} bytes" in str(exc), exc
+else:
+    raise AssertionError("volume beyond the configured cap was imported")
+finally:
+    if previous_cap is None:
+        del os.environ[cap]
+    else:
+        os.environ[cap] = previous_cap
+assert "Oversized" not in bpy.data.objects
 imported = call("import_vdb", path="density.vdb", name="Density")
 volume_data = bpy.data.objects["Density"].data
 assert imported['domain']['grids'] == ['density'] and Path(volume_data.filepath).resolve() == vdb_path.resolve(), (imported, volume_data.filepath, vdb_path)
