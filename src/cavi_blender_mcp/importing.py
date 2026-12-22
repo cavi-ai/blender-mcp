@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import math
+import os
 import re
 import struct
 from pathlib import Path
@@ -13,8 +14,23 @@ from cavi_mcp_core import workspace as core_workspace
 
 from .blender_errors import PreflightRejected
 
-MAX_BYTES = 64 * 1024 * 1024
-MAX_FBX_BYTES = 64 * 1024 * 1024
+DEFAULT_MAX_BYTES = 64 * 1024 * 1024
+SOURCE_MAX_BYTES = "CAVI_BLENDER_SOURCE_MAX_BYTES"
+# Default ceiling for callers that still import the previous names.
+MAX_BYTES = DEFAULT_MAX_BYTES
+MAX_FBX_BYTES = DEFAULT_MAX_BYTES
+
+
+def max_bytes():
+    """Configured source-file and GLB byte ceiling."""
+    raw = os.environ.get(SOURCE_MAX_BYTES, "").strip()
+    if not raw:
+        return DEFAULT_MAX_BYTES
+    if not raw.isdigit() or int(raw) < 1:
+        raise ValueError(f"{SOURCE_MAX_BYTES} must be a positive whole number of bytes")
+    return int(raw)
+
+
 MAX_GEOMETRY = 500_000
 MAX_SKINS = 16
 MAX_JOINTS = 512
@@ -103,8 +119,9 @@ def image_size(data):
 
 def inspect_glb(workspace, name):
     path, data = workspace_bytes(workspace, name, {".glb"}, "GLB")
-    if not 20 <= len(data) <= MAX_BYTES:
-        raise ValueError("GLB must be at most 64 MiB")
+    limit = max_bytes()
+    if not 20 <= len(data) <= limit:
+        raise ValueError(f"GLB must be at most {limit} bytes")
     magic, version, size = struct.unpack("<4sII", data[:12])
     if magic != b"glTF" or version != 2 or size != len(data):
         raise ValueError("Invalid GLB header or length")
@@ -208,7 +225,7 @@ def inspect_glb(workspace, name):
         if kind not in components or component not in byte_sizes:
             raise ValueError("Invalid geometry accessor metadata")
         allocated += count * components[kind] * byte_sizes[component]
-    if allocated > MAX_BYTES:
+    if allocated > max_bytes():
         raise ValueError("Declared geometry exceeds the import budget")
 
     def accessor_at(index):
@@ -507,9 +524,10 @@ def inspect_glb(workspace, name):
 
 
 def inspect_fbx(workspace, name):
-    path, data = workspace_bytes(workspace, name, {".fbx"}, "FBX", MAX_FBX_BYTES)
-    if not 27 <= len(data) <= MAX_FBX_BYTES:
-        raise ValueError("FBX must be at most 64 MiB")
+    limit = max_bytes()
+    path, data = workspace_bytes(workspace, name, {".fbx"}, "FBX", limit)
+    if not 27 <= len(data) <= limit:
+        raise ValueError(f"FBX must be at most {limit} bytes")
     binary = data.startswith(b"Kaydara FBX Binary")
     ascii_file = data.lstrip().startswith(b";") and b"FBX" in data[:1024]
     if not (binary or ascii_file):
@@ -521,8 +539,9 @@ def inspect_fbx(workspace, name):
 def inspect_obj(workspace, name):
     root = Path(workspace).expanduser().resolve(strict=True)
     path, data = workspace_bytes(root, name, {".obj"}, "OBJ")
-    if not 0 < len(data) <= MAX_BYTES:
-        raise ValueError("OBJ must be at most 64 MiB")
+    limit = max_bytes()
+    if not 0 < len(data) <= limit:
+        raise ValueError(f"OBJ must be at most {limit} bytes")
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -583,8 +602,9 @@ def inspect_usd(workspace, name):
     root = Path(workspace).expanduser().resolve(strict=True)
     path, data = workspace_bytes(root, name, {".usd", ".usda", ".usdc"}, "USD")
     suffix = path.suffix.lower()
-    if not 0 < len(data) <= MAX_BYTES:
-        raise ValueError("USD must be at most 64 MiB")
+    limit = max_bytes()
+    if not 0 < len(data) <= limit:
+        raise ValueError(f"USD must be at most {limit} bytes")
     binary = data.startswith(b"PXR-USDC")
     text_data = None
     if suffix == ".usdc":
@@ -620,8 +640,10 @@ def inspect_usd(workspace, name):
             "format": "usd", "binary": binary, "asset_references": references}
 
 
-def workspace_bytes(workspace, name, suffixes, label, limit=MAX_BYTES):
+def workspace_bytes(workspace, name, suffixes, label, limit=None):
     """A workspace file's path and bytes; refuses escapes, other types and changes while read."""
+    if limit is None:
+        limit = max_bytes()
     root = Path(workspace).expanduser()
     try:
         path = core_workspace.input_file(root, name, suffixes)
@@ -631,7 +653,7 @@ def workspace_bytes(workspace, name, suffixes, label, limit=MAX_BYTES):
         raise ValueError(f"Input must be a {label} file inside the workspace "
                          f"({', '.join(sorted(suffixes))})") from None
     if not 0 < path.stat().st_size <= limit:
-        raise ValueError(f"{label} must be at most {limit // (1024 * 1024)} MiB")
+        raise ValueError(f"{label} must be at most {limit} bytes")
     return path, core_files.read_bytes(path, limit)
 
 

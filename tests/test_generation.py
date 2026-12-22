@@ -682,6 +682,11 @@ class Trellis2MlxTests(TripoSGMlxTests):
             self.generate("oversized_file")
         self.assert_nothing_published()
 
+    def test_oversized_output_uses_the_configured_byte_cap(self):
+        with self.assertRaisesRegex(RuntimeError, "maximum is 1 bytes"):
+            self.generate(CAVI_BLENDER_SOURCE_MAX_BYTES="1")
+        self.assert_nothing_published()
+
     def test_an_opaque_plain_background_reaches_the_agent_as_alpha(self):
         opaque = Image.new("RGB", (600, 400), (255, 255, 255))
         opaque.paste((40, 90, 160), (200, 100, 400, 300))

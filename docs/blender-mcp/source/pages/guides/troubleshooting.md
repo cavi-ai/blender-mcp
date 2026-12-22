@@ -80,7 +80,7 @@ Inspect and claim again.
 
 Imports are bounded and preflighted:
 
-- The file must be inside the workspace and at most 64 MiB.
+- The file must be inside the workspace and at most `CAVI_BLENDER_SOURCE_MAX_BYTES` (default 64 MiB).
 - The asset name must be new and at most 58 UTF-8 bytes.
 - External textures, cameras, lights, unsupported shape keys or animation are
   refused according to the format table in

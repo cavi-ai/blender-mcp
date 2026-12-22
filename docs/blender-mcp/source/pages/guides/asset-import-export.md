@@ -38,7 +38,7 @@ Imports:
 | OpenVDB | One volume object from a workspace `.vdb` of at most 32 MiB | Any other bytes, files with no grids |
 
 Textures must be packed or resolve inside the workspace, depending on the
-format. Source files are capped at 64 MiB.
+format. Source files are capped at `CAVI_BLENDER_SOURCE_MAX_BYTES` (default 64 MiB).
 
 ## Export
 

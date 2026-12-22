@@ -43,8 +43,6 @@ from .source_identity import LoadedSource
 _LOADED_BRIDGE = expected_bridge()
 from .blender_rig_dispatch import RIG_EDIT
 from .importing import (
-    MAX_BYTES,
-    MAX_FBX_BYTES,
     MAX_GEOMETRY,
     check_imported_actions,
     check_imported_armatures,
@@ -61,6 +59,7 @@ from .importing import (
     inspect_ply,
     inspect_stl,
     inspect_usd,
+    max_bytes,
     verify_expected_sha256,
 )
 from .lease import Lease
@@ -331,7 +330,7 @@ def _load_glb(path):
 
 def import_glb(path, name, expected_sha256=None):
     return _import_asset(
-        _load_glb, inspect_glb, path, name, ".glb", MAX_BYTES,
+        _load_glb, inspect_glb, path, name, ".glb", max_bytes(),
         animations_allowed=True, shape_keys_allowed=True, temp_root=_workspace,
         expected_sha256=expected_sha256)
 
@@ -355,7 +354,7 @@ def _load_fbx(path):
 
 def import_fbx(path, name):
     return _import_asset(
-        _load_fbx, inspect_fbx, path, name, ".fbx", MAX_FBX_BYTES,
+        _load_fbx, inspect_fbx, path, name, ".fbx", max_bytes(),
         animations_allowed=True, shape_keys_allowed=True)
 
 
@@ -369,7 +368,7 @@ def _load_obj(path):
 
 def import_obj(path, name):
     return _import_asset(
-        _load_obj, inspect_obj, path, name, ".obj", MAX_BYTES,
+        _load_obj, inspect_obj, path, name, ".obj", max_bytes(),
         animations_allowed=False, shape_keys_allowed=False)
 
 
@@ -395,7 +394,7 @@ def _usd_cleanup(previous, collection):
 
 def import_usd(path, name):
     return _import_asset(
-        _load_usd, inspect_usd, path, name, Path(path).suffix.lower(), MAX_BYTES,
+        _load_usd, inspect_usd, path, name, Path(path).suffix.lower(), max_bytes(),
         animations_allowed=False, shape_keys_allowed=False,
         require_workspace=True, cleanup=_usd_cleanup)
 
@@ -435,19 +434,19 @@ def _abc_cleanup(previous, collection):
 
 def import_stl(path, name):
     return _import_asset(
-        _load_stl, inspect_stl, path, name, ".stl", MAX_BYTES,
+        _load_stl, inspect_stl, path, name, ".stl", max_bytes(),
         animations_allowed=False, shape_keys_allowed=False)
 
 
 def import_ply(path, name):
     return _import_asset(
-        _load_ply, inspect_ply, path, name, ".ply", MAX_BYTES,
+        _load_ply, inspect_ply, path, name, ".ply", max_bytes(),
         animations_allowed=False, shape_keys_allowed=False)
 
 
 def import_abc(path, name):
     return _import_asset(
-        _load_abc, inspect_abc, path, name, ".abc", MAX_BYTES,
+        _load_abc, inspect_abc, path, name, ".abc", max_bytes(),
         animations_allowed=False, shape_keys_allowed=False, cleanup=_abc_cleanup)
 
 
