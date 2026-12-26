@@ -7,6 +7,8 @@ adds its lines under Unreleased and never edits a version.
 
 ## Unreleased
 
+## 0.62.0 - 2026-12-26
+
 ### Added
 
 - `CAVI_BLENDER_SOURCE_MAX_BYTES` sets the source-file and GLB byte ceiling for imports, guides and generation output. The default remains 64 MiB.
