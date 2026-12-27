@@ -14,6 +14,25 @@ Try a request with your own working scene:
 
 You decide what to change and judge the result; your assistant operates Blender through Cavi.
 
+## Try one material handoff
+
+Inspect a utility case's material assignments, export its nine mesh objects,
+and check the two texture sets that Painter actually receives. The example
+includes the original mesh, exported maps and reproduction steps.
+
+<table>
+  <tr>
+    <td width="50%"><img src="examples/material-texture-sets/utility-case-roughness-018-x.png" alt="Green utility case with painted roughness 0.18, rendered in Blender using Painter exports" width="100%"></td>
+    <td width="50%"><img src="examples/material-texture-sets/utility-case-roughness-068-x.png" alt="The same utility case with painted roughness 0.68 under the same Blender lighting" width="100%"></td>
+  </tr>
+  <tr><td align="center">Painted roughness 0.18</td><td align="center">Painted roughness 0.68</td></tr>
+</table>
+
+Blender views of actual Painter exports. Camera, lighting and framing are unchanged;
+only the painted roughness map changes. These are material renders, not Painter UI.
+
+[Trace the nine-mesh, two-material handoff](examples/material-texture-sets/README.md).
+
 ## Install
 
 You need [uv](https://docs.astral.sh/uv/), **Python 3.15+** and **Blender** on macOS or Linux. Native checks target Blender 5.3.0.
