@@ -1,0 +1,48 @@
+name: pin-core
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: cavi-mcp-core version to lock; the newest when empty
+        required: false
+  repository_dispatch:
+    types: [core-released]
+
+permissions: {}
+
+concurrency:
+  group: pin-core
+  cancel-in-progress: false
+
+jobs:
+  pin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      AUTOMATIC: ${{ github.event_name == 'repository_dispatch' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.DEFAULT_BRANCH }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.15"
+      - name: Resolve the core pin
+        id: sync
+        env:
+          VERSION: ${{ github.event.client_payload.version || inputs.version }}
+        run: uv run --script scripts/pin_core.py resolve
+      - name: Propose the core pin
+        if: steps.sync.outputs.version
+        env:
+          # Use an app or fine-grained token with Contents and Pull requests write on this repo.
+          # The workflow token would require approval to run Checks on the resulting PR.
+          GH_TOKEN: ${{ secrets.CORE_PIN_PR_TOKEN }}
+          VERSION: ${{ steps.sync.outputs.version }}
+        run: uv run --offline --script scripts/pin_core.py propose
