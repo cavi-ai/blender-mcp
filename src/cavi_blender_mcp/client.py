@@ -10,13 +10,12 @@ from pathlib import Path
 from .blender_errors import PreflightRejected
 from .operations import (
     DEFAULT_TIMEOUT,
-    LONG_OPERATIONS,
     MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES,
     MAX_TIMEOUT,
     OPERATIONS,
-    SLOW_OPERATIONS,
-    SLOW_TIMEOUT,
+    POLICY,
+    TIMEOUTS,
 )
 from .paths import environment_path
 
@@ -37,9 +36,7 @@ def default_connection() -> Path:
 
 def operation_timeout(operation, params):
     inner = params.get("operation") if operation == "owned_edit" else operation
-    if inner in LONG_OPERATIONS:
-        return MAX_TIMEOUT
-    return SLOW_TIMEOUT if inner in SLOW_OPERATIONS else DEFAULT_TIMEOUT
+    return TIMEOUTS[POLICY[inner][0]] if inner in POLICY else DEFAULT_TIMEOUT
 
 
 def process_alive(pid):
@@ -63,7 +60,7 @@ class BridgeClient:
             fd = os.open(self.config, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         except FileNotFoundError as exc:
             raise ConnectionError(
-                "Blender bridge is not running; start Blender with the bridge"
+                "Blender bridge is not running; run `cavi-blender-mcp runtime start`"
             ) from exc
         with os.fdopen(fd) as stream:
             info = os.fstat(stream.fileno())
@@ -83,7 +80,8 @@ class BridgeClient:
         if pid is not None and not process_alive(pid):
             self.discard(info)
             raise ConnectionError(
-                "Blender bridge is not running; removed a stale connection file"
+                "Blender bridge is not running; removed a stale connection file; "
+                "run `cavi-blender-mcp runtime start`"
             ) from FileNotFoundError(str(self.config))
         return config
 

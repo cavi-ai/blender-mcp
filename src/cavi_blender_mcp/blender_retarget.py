@@ -5,8 +5,8 @@ import math
 import bpy
 
 from .blender_animation import ACTION_TAG, previous_action, restore, restore_action, snapshot
-from .blender_bridge import info, obj
 from .blender_errors import preflight
+from .blender_lookup import info, obj
 from .blender_retarget_profile import apply as apply_calibrated
 from .blender_retarget_profile import prepare as prepare_calibration
 from .blender_rig import action_slot, sample_frames
@@ -131,19 +131,28 @@ def retarget(p):
                 apply_calibrated(source.evaluated_get(bpy.context.evaluated_depsgraph_get()),
                                  target, ordered, calibration)
             else:
+                desired = {}
                 for src_bone, dst_bone in ordered:
                     target_bone = target.pose.bones[dst_bone]
                     target_bone.rotation_mode = "QUATERNION"
-                    target_bone.matrix = (target.matrix_world.inverted()
-                                          @ source.matrix_world
-                                          @ source.pose.bones[src_bone].matrix)
+                    matrix = (target.matrix_world.inverted()
+                              @ source.matrix_world
+                              @ source.pose.bones[src_bone].matrix).copy()
+                    target_bone.matrix = matrix
+                    desired[dst_bone] = matrix
+                    # Children resolve against the parent's pose from this frame, not the last one.
+                    bpy.context.view_layer.update()
+                bpy.context.view_layer.update()
+                for name, matrix in desired.items():
+                    actual = target.pose.bones[name].matrix
+                    if max(abs(actual[r][c] - matrix[r][c]) for r in range(4) for c in range(4)) > 1e-4:
+                        raise ValueError('Target inheritance cannot preserve transferred pose matrices')
             for src_bone, dst_bone in ordered:
                 target_bone = target.pose.bones[dst_bone]
-                if calibration:
-                    rotation = target_bone.rotation_quaternion
-                    if dst_bone in previous_rotations and rotation.dot(previous_rotations[dst_bone]) < 0:
-                        rotation.negate()
-                    previous_rotations[dst_bone] = rotation.copy()
+                rotation = target_bone.rotation_quaternion
+                if dst_bone in previous_rotations and rotation.dot(previous_rotations[dst_bone]) < 0:
+                    rotation.negate()
+                previous_rotations[dst_bone] = rotation.copy()
                 if not target_bone.keyframe_insert("location", frame=frame):
                     raise RuntimeError(f"Could not key {dst_bone} location")
                 if not target_bone.keyframe_insert("rotation_quaternion", frame=frame):

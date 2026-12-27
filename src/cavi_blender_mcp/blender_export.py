@@ -2,19 +2,22 @@
 
 import math
 import re
-import shutil
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 import bpy
 import numpy as np
+from cavi_mcp_core import workspace as core_workspace
 
-from .blender_bridge import obj, output_file, selected, with_empties
 from .blender_export_uv import promote
+from .blender_lookup import obj, output_file, selected, with_empties
+from .blender_rigging import MAX_ARMATURE_BONES
+from .export_route import refuse_triangulate
 from .naming import COLLISION_PREFIXES, LOD, base_name, pair_base
 from .presets import AXIS_PRESETS, USD_AXES
 
 FORMATS = {".fbx", ".glb", ".usd", ".usda", ".usdc"}
+MESH_FORMATS = {".fbx", ".glb", ".obj", ".stl", ".ply", ".abc"}
 
 
 def lod_siblings(value):
@@ -76,7 +79,8 @@ def active_clip():
         scene.frame_set(previous[3], subframe=previous[4])
 
 
-def fbx(path, preset, empties=False, animations=False, textures=False, animation_step=None, baked_animation=False):
+def fbx(path, preset, empties=False, animations=False, textures=False, animation_step=None, baked_animation=False,
+        triangulate=False, deform_only=False):
     object_types = {"MESH", "EMPTY", "ARMATURE"} if animations else (
         {"MESH", "EMPTY"} if empties else {"MESH"})
     with active_clip() if baked_animation else nullcontext():
@@ -95,7 +99,8 @@ def fbx(path, preset, empties=False, animations=False, textures=False, animation
         sampled = {'animation_frame_range': [bpy.context.scene.frame_start, bpy.context.scene.frame_end]} if baked_animation else {}
         result = bpy.ops.export_scene.fbx(
             filepath=str(path), use_selection=True, object_types=object_types,
-            mesh_smooth_type="FACE", use_tspace=True, add_leaf_bones=False,
+            mesh_smooth_type="FACE", use_tspace=True, use_triangles=triangulate, add_leaf_bones=False,
+            use_armature_deform_only=deform_only,
             bake_anim=animations, bake_anim_use_all_bones=animations,
             bake_anim_use_nla_strips=False, bake_anim_use_all_actions=animations and not baked_animation,
             bake_anim_force_startend_keying=animations, use_custom_props=animations,
@@ -106,10 +111,11 @@ def fbx(path, preset, empties=False, animations=False, textures=False, animation
         return result, sampled
 
 
-def usd(path, preset, instances, animations=False):
+def usd(path, preset, instances, animations=False, deform_only=False):
     forward, up = USD_AXES[preset]
     return bpy.ops.wm.usd_export(
         filepath=str(path), selected_objects_only=True, export_animation=animations,
+        only_deform_bones=deform_only,
         export_hair=False, export_lights=False, export_cameras=False, export_materials=True,
         export_uvmaps=True, export_normals=True, use_instancing=instances,
         evaluation_mode="RENDER", export_textures_mode="KEEP",
@@ -118,8 +124,12 @@ def usd(path, preset, instances, animations=False):
 
 
 def write(path, objects, selection, preset, instances, empties, animations=False,
-          textures=False, baked_animation=False, animation_step=None, uv_layer=None, uv_objects=None):
+          textures=False, baked_animation=False, animation_step=None, uv_layer=None, uv_objects=None,
+          triangulate=False, deform_only=False):
     suffix = path.suffix.lower()
+    if type(triangulate) is not bool:
+        raise ValueError('triangulate must be boolean')
+    refuse_triangulate(triangulate, suffix)
     sampled = {}
     primary='st' if suffix in {'.usd','.usda','.usdc'} else None
     with promote(objects if uv_objects is None else uv_objects,uv_layer,primary) as uv_maps, selected(selection), (export_identities(selection) if animations else nullcontext()):
@@ -127,20 +137,85 @@ def write(path, objects, selection, preset, instances, empties, animations=False
             from .export_instances import instance_meshes
 
             with instance_meshes(objects) if instances else nullcontext():
-                result, sampled = fbx(path, preset, empties, animations, textures, animation_step, baked_animation)
+                result, sampled = fbx(path, preset, empties, animations, textures, animation_step, baked_animation,
+                                      triangulate=triangulate, deform_only=deform_only)
         elif suffix == ".glb":
             result = bpy.ops.export_scene.gltf(
                 filepath=str(path), export_format="GLB", use_selection=True,
                 export_apply=not animations, export_animations=animations,
-                export_skins=animations, export_animation_mode="ACTIONS",
+                export_skins=animations, export_def_bones=deform_only,
+                export_animation_mode="ACTIONS",
                 export_anim_single_armature=False, export_extras=animations,
                 export_force_sampling=not baked_animation,
                 export_morph=True, export_morph_animation=animations)
         else:
-            result = usd(path, preset, instances, animations)
+            result = usd(path, preset, instances, animations, deform_only)
     if "FINISHED" not in result:
         raise RuntimeError("Export did not finish")
     return {**sampled,**({'uv_maps':uv_maps} if uv_maps is not None else {})}
+
+
+def export_mesh(p):
+    if not isinstance(p["names"], list) or not p["names"] or len(p["names"]) > 1000:
+        raise ValueError("Provide between 1 and 1000 mesh names")
+    objects = [obj(n, mesh=True) for n in p["names"]]
+    preserve = p.get("preserve_instances", False)
+    empties = p.get("include_empties", False)
+    if type(preserve) is not bool or type(empties) is not bool:
+        raise ValueError("preserve_instances and include_empties must be booleans")
+    suffix = Path(p["path"]).suffix.lower()
+    if preserve and suffix != ".fbx":
+        raise ValueError("preserve_instances applies to static FBX exports")
+    if empties and suffix in {".obj", ".stl", ".ply"}:
+        raise ValueError("include_empties applies to FBX, GLB and Alembic exports")
+    selection = with_empties(objects) if empties else list(objects)
+    library = None
+    with ExitStack() as stack:
+        path = stack.enter_context(output_file(p["path"], MESH_FORMATS))
+        if suffix == ".obj":
+            # Reserve the material library too; never clobber a neighbouring file.
+            library = stack.enter_context(output_file(str(Path(p["path"]).with_suffix(".mtl")), {".mtl"}))
+        stack.enter_context(selected(selection))
+        if suffix == ".obj":
+            result = bpy.ops.wm.obj_export(
+                filepath=str(path), export_selected_objects=True, apply_modifiers=True,
+                export_uv=True, export_normals=True, export_materials=True, path_mode="STRIP",
+                forward_axis="NEGATIVE_Z", up_axis="Y", global_scale=1.0)
+        elif suffix in {".stl", ".ply"}:
+            operator = bpy.ops.wm.stl_export if suffix == ".stl" else bpy.ops.wm.ply_export
+            result = operator(
+                filepath=str(path), export_selected_objects=True, apply_modifiers=True,
+                ascii_format=False, forward_axis="Y", up_axis="Z", global_scale=1.0)
+        elif suffix == ".abc":
+            frame = bpy.context.scene.frame_current
+            result = bpy.ops.wm.alembic_export(
+                filepath=str(path), selected=True, start=frame, end=frame,
+                export_hair=False, export_particles=False, as_background_job=False)
+        elif suffix == ".fbx":
+            from .export_instances import instance_meshes
+
+            with instance_meshes(objects) if preserve else nullcontext():
+                result = bpy.ops.export_scene.fbx(
+                    filepath=str(path),
+                    use_selection=True,
+                    object_types={"MESH", "EMPTY"} if empties else {"MESH"},
+                    mesh_smooth_type="FACE",
+                    use_tspace=True,
+                    add_leaf_bones=False,
+                    bake_anim=False,
+                    global_scale=1,
+                    path_mode="STRIP",
+                    **AXIS_PRESETS["unity"],
+                )
+        else:
+            result = bpy.ops.export_scene.gltf(
+                filepath=str(path), export_format="GLB", use_selection=True,
+                export_apply=True, export_morph=True, export_morph_animation=False)
+        if "FINISHED" not in result:
+            raise RuntimeError("Mesh export did not finish")
+    return {"path": str(path), "objects": p["names"], "bytes": path.stat().st_size,
+            "preserve_instances": preserve, "include_empties": empties,
+            **({"material_library": str(library)} if library else {})}
 
 
 def flag(p, key):
@@ -241,26 +316,37 @@ def sidecar_copy(image, target):
                          "remap HDR/signed source values explicitly")
     # A float staging image avoids reducing loaded PNG16 sources to byte pixels.
     # save_render applies the required scene-linear -> sRGB transfer for color;
-    # Raw retains data-map samples. Source images and render profiles are untouched.
+    # Raw retains data-map samples; byte sRGB is saved without another transfer.
+    # Source images and render profiles are untouched.
     high_precision = image.is_float or image.depth > channels * 8
-    staging = bpy.data.images.new(f"cavi-sidecar-{target.stem}", width, height,
-                                  alpha=True, float_buffer=True)
-    scene = bpy.data.scenes.new("Cavi texture export")
     data_map = image.colorspace_settings.is_data
+    byte_srgb = not high_precision and image.colorspace_settings.name == "sRGB"
+    staging = bpy.data.images.new(f"cavi-sidecar-{target.stem}", width, height,
+                                  alpha=True, float_buffer=not byte_srgb)
+    scene = None
     try:
+        if byte_srgb:
+            staging.alpha_mode = "CHANNEL_PACKED"
         staging.pixels.foreach_set(values.ravel())
-        scene.render.image_settings.file_format = "PNG"
-        scene.render.image_settings.color_mode = "RGBA"
-        scene.render.image_settings.color_depth = "16" if high_precision else "8"
-        scene.render.dither_intensity = 0
-        scene.view_settings.view_transform = "Raw" if data_map else "Standard"
-        scene.view_settings.look = "None"
-        scene.view_settings.exposure = 0
-        scene.view_settings.gamma = 1
-        staging.save_render(str(target), scene=scene)
+        if byte_srgb:
+            staging.filepath_raw = str(target)
+            staging.file_format = "PNG"
+            staging.save()
+        else:
+            scene = bpy.data.scenes.new("Cavi texture export")
+            scene.render.image_settings.file_format = "PNG"
+            scene.render.image_settings.color_mode = "RGBA"
+            scene.render.image_settings.color_depth = "16" if high_precision else "8"
+            scene.render.dither_intensity = 0
+            scene.view_settings.view_transform = "Raw" if data_map else "Standard"
+            scene.view_settings.look = "None"
+            scene.view_settings.exposure = 0
+            scene.view_settings.gamma = 1
+            staging.save_render(str(target), scene=scene)
     finally:
         bpy.data.images.remove(staging)
-        bpy.data.scenes.remove(scene)
+        if scene is not None:
+            bpy.data.scenes.remove(scene)
     copy = bpy.data.images.load(str(target), check_existing=False)
     copy.colorspace_settings.name = "Non-Color" if data_map else "sRGB"
     return copy
@@ -271,7 +357,6 @@ def prepared_images(objects, directory):
     # Exports read PNG copies; the scene's images are never saved, re-pathed or reloaded.
     copies, swapped = {}, []
     try:
-        directory.mkdir()
         for index, image in enumerate(used_images(objects)):
             safe = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(image.name).stem) or "image"
             copies[image] = sidecar_copy(image, directory / f"{index:02d}-{safe}.png")
@@ -286,11 +371,14 @@ def prepared_images(objects, directory):
             bpy.data.images.remove(copy)
 
 
+@contextmanager
 def sidecars(path):
+    """A new `<stem>.fbm` texture folder beside the export, removed again if the export fails."""
     directory = path.with_suffix(".fbm")
     if directory.exists():
         raise FileExistsError(f"Refusing to overwrite {directory.name}")
-    return directory
+    with core_workspace.new_output_directory(path.parent, directory.name) as created:
+        yield created
 
 
 def texture_receipt(directory):
@@ -327,9 +415,14 @@ def export_asset(p):
     suffix = Path(p["path"]).suffix.lower()
     if suffix not in FORMATS:
         raise ValueError(f"Expected extension in {sorted(FORMATS)}")
+    triangulate = flag(p, 'triangulate')
+    refuse_triangulate(triangulate, suffix)
     preset = preset_for(p, suffix)
     if (baked_animation or animation_step is not None) and not animations:
         raise ValueError('Animation sampling options require animations=true')
+    deform_only = flag(p, 'deform_only')
+    if deform_only and not animations:
+        raise ValueError('deform_only requires animations=true')
     if animation_step is not None:
         prop = bpy.ops.export_scene.fbx.get_rna_type().properties['bake_anim_step']
         if (suffix != '.fbx' or isinstance(animation_step, bool) or not isinstance(animation_step, (float, int))
@@ -379,8 +472,9 @@ def export_asset(p):
                     raise ValueError('Bake bone constraints before exporting baked animation')
         actions = []
         for rig in armatures:
-            if len(rig.data.bones) > 128:
-                raise ValueError("Animated exports are limited to 128 bones per armature")
+            if len(rig.data.bones) > MAX_ARMATURE_BONES:
+                raise ValueError(
+                    f"Animated exports are limited to {MAX_ARMATURE_BONES} bones per armature")
             linked = actions_for(rig)
             if len(linked) > 32:
                 raise ValueError("Animated exports are limited to 32 actions")
@@ -400,18 +494,13 @@ def export_asset(p):
                    if any(modifier.type == "ARMATURE" for modifier in item.modifiers)]
         selected_objects = objects + armatures
         selection = with_empties(selected_objects) if empties else selected_objects
-        with output_file(p["path"], FORMATS) as path:
-            directory = sidecars(path) if textures else None
-            try:
-                with prepared_images(objects, directory) if textures else nullcontext():
-                    sampled = write(path, objects, selection, preset, False, empties,
-                          animations=True, textures=textures, baked_animation=baked_animation, animation_step=animation_step,
-                          uv_layer=p.get('uv_layer'))
-                    files = texture_receipt(directory) if directory else []
-            except Exception:
-                if directory is not None:
-                    shutil.rmtree(directory, ignore_errors=True)
-                raise
+        with (output_file(p["path"], FORMATS) as path,
+              sidecars(path) if textures else nullcontext() as directory,
+              prepared_images(objects, directory) if textures else nullcontext()):
+            sampled = write(path, objects, selection, preset, False, empties,
+                  animations=True, textures=textures, baked_animation=baked_animation, animation_step=animation_step,
+                  uv_layer=p.get('uv_layer'), triangulate=triangulate, deform_only=deform_only)
+            files = texture_receipt(directory) if directory else []
         return {**sampled, "path": str(path), "bytes": path.stat().st_size, "axis": preset,
                 "objects": [item.name for item in selected_objects],
                 "armatures": [item.name for item in armatures],
@@ -422,17 +511,13 @@ def export_asset(p):
                 "shape_key_animations": shape_key_animations,
                 "textures": files}
     selection = with_empties(objects) if empties else list(objects)
-    with output_file(p["path"], FORMATS) as path:
-        directory = sidecars(path) if textures else None
-        try:
-            with prepared_images(objects, directory) if textures else nullcontext():
-                sampled=write(path, meshes if instances else objects, selection, preset,
-                      instances, empties, textures=textures,uv_layer=p.get('uv_layer'),uv_objects=meshes)
-                files = texture_receipt(directory) if directory else []
-        except Exception:
-            if directory is not None:
-                shutil.rmtree(directory, ignore_errors=True)
-            raise
+    with (output_file(p["path"], FORMATS) as path,
+          sidecars(path) if textures else nullcontext() as directory,
+          prepared_images(objects, directory) if textures else nullcontext()):
+        sampled=write(path, meshes if instances else objects, selection, preset,
+              instances, empties, textures=textures,uv_layer=p.get('uv_layer'),uv_objects=meshes,
+              triangulate=triangulate)
+        files = texture_receipt(directory) if directory else []
     return {**sampled,"path": str(path), "bytes": path.stat().st_size, "axis": preset,
             "textures": files,
             "objects": [item.name for item in objects],
@@ -442,7 +527,7 @@ def export_asset(p):
 
 def bake_pair(p):
     if any(p.get(k) for k in ("names", "lods", "collision", "preserve_instances",
-                              "include_empties", "animations", "textures")):
+                              "include_empties", "animations", "textures", "triangulate")):
         raise ValueError("bake_pair is exported alone")
     pair = p["bake_pair"]
     if not isinstance(pair, dict) or set(pair) != {"high", "low"}:

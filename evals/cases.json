@@ -1,4 +1,328 @@
 [
+  {"id":"geometry-create-needs-name","tool":"geometry_nodes","arguments":{"action":"create","name":"Board"},"kind":"invalid","modes":["protocol","native"],"error":"new_name is required for action"},
+  {"id":"geometry-create-rejects-inputs","tool":"geometry_nodes","arguments":{"action":"create","name":"Board","new_name":"Warp","inputs":{"A":1}},"kind":"invalid","modes":["protocol","native"],"error":"Not valid for action=create"},
+  {"id":"geometry-link-needs-sockets","tool":"geometry_nodes","arguments":{"action":"link","name":"Board","modifier":"Warp"},"kind":"invalid","modes":["protocol","native"],"error":"from_node is required for action"},
+  {"id":"sculpt-strength-bound","tool":"mesh_edit","arguments":{"action":"sculpt_stroke","name":"Board","amount":2,"vertices":[[0,0,1],[0,0,1],[0,0,1]]},"kind":"invalid","modes":["protocol","native"],"error":"Sculpt strength"},
+  {"id":"rigid-body-needs-shape","tool":"object_edit","arguments":{"action":"rigid_body","name":"Board"},"kind":"invalid","modes":["protocol","native"],"error":"collision_shape is required for action"},
+  {"id":"hair-needs-curves","tool":"object_edit","arguments":{"action":"hair","name":"Board","new_name":"BoardHair"},"kind":"invalid","modes":["protocol","native"],"error":"curves is required for action"},
+  {"id":"compositor-link-needs-sockets","tool":"scene_edit","arguments":{"action":"compositor","compositor":{"step":"link","from_node":"Blur"}},"kind":"invalid","modes":["protocol","native"],"error":"link needs from_node"},
+  {"id":"node-controls-missing-node","tool":"assign_material","arguments":{"action":"set_node","material_name":"Glaze","node_settings":{"normalize":true}},"kind":"invalid","modes":["protocol","native"],"error":"node is required for action"},
+  {"id":"node-controls-missing-settings","tool":"assign_material","arguments":{"action":"set_node","material_name":"Glaze","node":"Noise"},"kind":"invalid","modes":["protocol","native"],"error":"node_settings is required for action"},
+  {"id":"node-controls-empty","tool":"assign_material","arguments":{"action":"set_node","material_name":"Glaze","node":"Noise","node_settings":{}},"kind":"invalid","modes":["protocol","native"],"error":"requires nonempty node_settings"},
+  {"id":"node-controls-cross-action","tool":"assign_material","arguments":{"action":"set_node","material_name":"Glaze","node":"Noise","node_settings":{"normalize":true},"node_type":"ShaderNodeTexNoise"},"kind":"invalid","modes":["protocol","native"],"error":"Not valid for action=set_node"},
+  {"id":"spatial-pair-length","tool":"scene_info","arguments":{"spatial":["Roof"]},"kind":"invalid","modes":["protocol","native"],"error":"validation"},
+  {"id":"spatial-mixed-modes","tool":"scene_info","arguments":{"name":"Roof","spatial":["Roof","House"]},"kind":"invalid","modes":["protocol","native"],"error":"spatial excludes pagination"},
+  {"id":"spatial-object-rejected","tool":"scene_info","arguments":{"spatial":{"subjects":["Roof"],"context":["House"],"max_triangles":1}},"kind":"invalid","modes":["protocol","native"],"error":"validation"},
+  {"id":"spatial-object-context","tool":"scene_info","arguments":{"spatial":{"subjects":["Roof"]}},"kind":"invalid","modes":["protocol","native"],"error":"validation"},
+  {"id":"ramp-missing-node","tool":"assign_material","arguments":{"action":"set_ramp","material_name":"Glaze","node_settings":{"interpolation":"LINEAR"}},"kind":"invalid","modes":["protocol","native"],"error":"node is required for action"},
+  {"id":"ramp-missing-settings","tool":"assign_material","arguments":{"action":"set_ramp","material_name":"Glaze","node":"Palette"},"kind":"invalid","modes":["protocol","native"],"error":"node_settings is required for action"},
+  {"id":"ramp-empty-settings","tool":"assign_material","arguments":{"action":"set_ramp","material_name":"Glaze","node":"Palette","node_settings":{}},"kind":"invalid","modes":["protocol","native"],"error":"requires nonempty node_settings"},
+  {"id":"ramp-output-fields","tool":"assign_material","arguments":{"action":"set_ramp","material_name":"Glaze","node":"Palette","node_settings":{"interpolation":"LINEAR"},"outputs":{"Color":[1,1,1,1]}},"kind":"invalid","modes":["protocol","native"],"error":"Not valid for action=set_ramp"},
+  {"id":"region-needs-name","tool":"scene_info","arguments":{"region":{"seed":0}},"kind":"invalid","modes":["protocol","native"],"error":"region requires a mesh name"},
+  {"id":"region-excludes-face-page","tool":"scene_info","arguments":{"name":"EvalProp","faces":true,"region":{"seed":0}},"kind":"invalid","modes":["protocol","native"],"error":"excludes other inspection modes"},
+  {"id":"region-seed-type","tool":"scene_info","arguments":{"name":"EvalProp","region":{"seed":true}},"kind":"invalid","modes":["protocol","native"],"error":"validation"},
+  {"id":"region-angle-range","tool":"scene_info","arguments":{"name":"EvalProp","region":{"seed":0,"angle_limit_degrees":181}},"kind":"invalid","modes":["protocol","native"],"error":"validation"},
+  {"id":"region-duplicate-boundaries","tool":"scene_info","arguments":{"name":"EvalProp","region":{"seed":0,"stop_at":["seam","seam"]}},"kind":"invalid","modes":["protocol","native"],"error":"boundaries must be unique"},
+  {"id":"face-material-missing","tool":"mesh_edit","arguments":{"action":"assign_faces","name":"EvalProp","face_indices":[0]},"kind":"invalid","modes":["protocol","native"],"error":"material_name is required for action"},
+  {"id":"face-material-duplicates","tool":"mesh_edit","arguments":{"action":"assign_faces","name":"EvalProp","material_name":"TrimFinish","face_indices":[0,0]},"kind":"invalid","modes":["protocol","native"],"error":"unique current indices"},
+  {"id":"face-material-hash","tool":"mesh_edit","arguments":{"action":"assign_faces","name":"EvalProp","material_name":"TrimFinish","face_indices":[0],"expected_mesh_sha256":"bad"},"kind":"invalid","modes":["protocol","native"],"error":"pattern"},
+  {"id":"face-material-extra","tool":"mesh_edit","arguments":{"action":"assign_faces","name":"EvalProp","material_name":"TrimFinish","face_indices":[0],"offset":[0,0,1]},"kind":"invalid","modes":["protocol","native"],"error":"Not valid for action=assign_faces"},
+  {"id": "delete-parameter", "tool": "object_edit", "arguments": {"action": "delete", "name": "EvalProp", "new_name": "Unused"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "Not valid for action=delete"},
+  {"id": "keyframe-no-channel", "tool": "object_edit", "arguments": {"action": "keyframe", "name": "EvalProp", "action_name": "Clip", "keyframes": [{"frame": 1}]}, "kind": "invalid", "modes": ["protocol", "native"], "error": "validation"},
+  {"id": "visibility-no-flag", "tool": "object_edit", "arguments": {"action": "visibility", "name": "EvalProp"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "visibility needs"},
+  {"id": "primitive-unknown-kind", "tool": "object_edit", "arguments": {"action": "create_primitive", "name": "EvalShape", "kind": "teapot"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "validation"},
+  {"id": "modifier-shrinkwrap-operand", "tool": "mesh_edit", "arguments": {"action": "modifier", "name": "EvalProp", "kind": "shrinkwrap", "amount": 0}, "kind": "invalid", "modes": ["protocol", "native"], "error": "operand is required"},
+  {"id": "material-orm-conflict", "tool": "assign_material", "arguments": {"names": ["PBRTarget"], "material_name": "EvalOrm", "orm_texture": "orm.png", "roughness_texture": "rough.png"}, "kind": "invalid", "modes": ["native"], "error": "orm_texture replaces"},
+  {"id": "texel-density-size-range", "tool": "mesh_edit", "arguments": {"action": "texel_density", "name": "EvalProp", "target_px_per_m": 256, "texture_resolution": [2048, 8192]}, "kind": "invalid", "modes": ["protocol", "native"], "error": "validation"},
+  {"id": "render-sequence-time-limit", "tool": "scene_edit", "arguments": {"action": "render", "render": {"path": "shot.png", "camera": "Hero", "frame": 1, "end_frame": 10, "cycles_time_limit": 0}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "600 seconds"},
+  {"id": "rig-edit-bones-empty", "tool": "rig_edit", "arguments": {"action": "edit_bones", "name": "EvalRig"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "needs bones or names"},
+  {"id": "rig-metarig-template-missing", "tool": "rig_edit", "arguments": {"action": "metarig", "name": "EvalMeta"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "template is required for action"},
+  {"id": "rig-generate-new-name-missing", "tool": "rig_edit", "arguments": {"action": "generate_rig", "name": "EvalMeta"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "new_name is required for action"},
+  {"id": "stl-import-missing", "tool": "asset_io", "arguments": {"action": "import", "path": "missing.stl", "name": "MissingStl"}, "kind": "invalid", "modes": ["native"], "error": "STL does not exist"},
+  {"id": "ply-export-empties", "tool": "asset_io", "arguments": {"action": "export", "path": "loose.ply", "names": ["BakeLow"], "include_empties": true}, "kind": "invalid", "modes": ["native"], "error": "include_empties applies to FBX, GLB and Alembic"},
+  {"id": "procedural-add-node-group", "tool": "geometry_nodes", "arguments": {"action": "add", "name": "EvalProp", "modifier": "Lift"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "node_group is required for action"},
+  {"id": "scatter-slope-range", "tool": "scatter", "arguments": {"name": "EvalProp", "collection": "Props", "density": 1, "max_slope_degrees": 120}, "kind": "invalid", "modes": ["protocol", "native"], "error": "less than or equal to 90"},
+  {"id": "delete-boolean", "tool": "object_edit", "arguments": {"action": "delete", "name": "EvalProp", "recursive": "yes"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "boolean"},
+  {"id": "delete-lease", "tool": "object_edit", "arguments": {"action": "delete", "name": "EvalProp"}, "kind": "safety", "modes": ["native"], "without_lease": true, "error": "lease_id"},
+  {"id": "scene-geometry-hash", "tool": "scene_info", "arguments": {"surface_ray": {"camera": "Hero", "pixel": [1, 1], "image_size": [64, 48], "max_distance_m": 5, "evaluated": true, "expected_geometry_sha256": "invalid"}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "pattern"},
+  {"id": "scene-camera-source", "tool": "scene_info", "arguments": {"surface_ray": {"camera": "Hero", "pixel": [1, 1], "image_size": [64, 48], "max_distance_m": 5}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "requires evaluated=true"},
+  {"id": "scene-camera-pagination", "tool": "scene_info", "arguments": {"limit": 2, "surface_ray": {"camera": "Hero", "pixel": [1, 1], "image_size": [64, 48], "max_distance_m": 5, "evaluated": true}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "excludes pagination"},
+  {"id": "camera-pixel-outside", "tool": "scene_info", "arguments": {"name": "EvalProp", "surface_ray": {"camera": "Hero", "pixel": [64, 0], "image_size": [64, 48], "max_distance_m": 5}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "within the declared image"},
+  {"id": "camera-pixel-mixed", "tool": "scene_info", "arguments": {"name": "EvalProp", "surface_ray": {"camera": "Hero", "pixel": [1, 1], "image_size": [64, 48], "max_distance_m": 5, "origin_world": [0, 0, 1]}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "Extra inputs"},
+  {"id": "surface-ray-name", "tool": "scene_info", "arguments": {"surface_ray": {"origin_world": [0, 0, 1], "direction_world": [0, 0, -1], "max_distance_m": 2}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "requires a mesh name"},
+  {"id": "surface-ray-zero-direction", "tool": "scene_info", "arguments": {"name": "EvalProp", "surface_ray": {"origin_world": [0, 0, 1], "direction_world": [0, 0, 0], "max_distance_m": 2}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "nonzero"},
+  {"id": "surface-ray-mixed-modes", "tool": "scene_info", "arguments": {"name": "EvalProp", "vertices": true, "surface_ray": {"origin_world": [0, 0, 1], "direction_world": [0, 0, -1], "max_distance_m": 2}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "excludes pagination"},
+  {"id":"vertex-bounded-requires-hash","tool":"mesh_edit","arguments":{"action":"move_vertices","name":"EvalProp","vertex_indices":[0],"offset":[0,0,1],"face_indices":[0],"amount":0.1},"kind":"invalid","modes":["protocol","native"],"error":"mesh fingerprint"},
+  {"id": "vertex-symmetry-missing-tolerance", "tool": "mesh_edit", "arguments": {"action": "move_vertices", "name": "EvalProp", "vertex_indices": [0], "offset": [0, 0, 1], "symmetry_axis": "X"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "both axis and tolerance"},
+  {"id": "vertex-symmetry-missing-axis", "tool": "mesh_edit", "arguments": {"action": "move_vertices", "name": "EvalProp", "vertex_indices": [0], "offset": [0, 0, 1], "symmetry_tolerance_m": 0.001}, "kind": "invalid", "modes": ["protocol", "native"], "error": "both axis and tolerance"},
+  {"id": "vertex-symmetry-zero-tolerance", "tool": "mesh_edit", "arguments": {"action": "move_vertices", "name": "EvalProp", "vertex_indices": [0], "offset": [0, 0, 1], "symmetry_axis": "X", "symmetry_tolerance_m": 0}, "kind": "invalid", "modes": ["protocol", "native"], "error": "greater than 0"},
+  {
+    "id":"vertex-falloff-needs-positive-radius","tool":"mesh_edit",
+    "arguments":{"action":"move_vertices","name":"EvalProp","vertex_indices":[0],"offset":[0,0,1],"amount":0},
+    "kind":"invalid","modes":["protocol","native"],"error":"finite and positive in metres"
+  },
+  {
+    "id":"vertex-falloff-rejects-negative-radius","tool":"mesh_edit",
+    "arguments":{"action":"move_vertices","name":"EvalProp","vertex_indices":[0],"offset":[0,0,1],"amount":-1},
+    "kind":"invalid","modes":["protocol","native"],"error":"finite and positive in metres"
+  },
+  {
+    "id": "vertex-page-requires-name",
+    "tool": "scene_info", "arguments": {"vertices": true},
+    "kind": "invalid", "modes": ["protocol", "native"],
+    "error": "vertices requires a mesh name"
+  },
+  {
+    "id": "vertex-page-excludes-faces",
+    "tool": "scene_info", "arguments": {"name":"EvalProp","vertices":true,"faces":true},
+    "kind": "invalid", "modes": ["protocol", "native"],
+    "error": "vertices requires a mesh name"
+  },
+  {
+    "id": "move-vertices-needs-selection",
+    "tool": "mesh_edit", "arguments": {"action":"move_vertices","name":"EvalProp","offset":[0,0,1]},
+    "kind": "invalid", "modes": ["protocol", "native"],
+    "error": "vertex_indices is required for action"
+  },
+  {
+    "id": "move-vertices-rejects-duplicates",
+    "tool": "mesh_edit", "arguments": {"action":"move_vertices","name":"EvalProp","vertex_indices":[0,0],"offset":[0,0,1]},
+    "kind": "invalid", "modes": ["protocol", "native"],
+    "error": "unique current indices"
+  },
+  {
+    "id": "move-vertices-needs-nonzero-offset",
+    "tool": "mesh_edit", "arguments": {"action":"move_vertices","name":"EvalProp","vertex_indices":[0],"offset":[0,0,0]},
+    "kind": "invalid", "modes": ["protocol", "native"],
+    "error": "nonzero finite local-space vector"
+  },
+  {
+    "id": "uv-chart-page-requires-faces",
+    "tool": "scene_info",
+    "arguments": {"name": "EvalProp", "uv_layer": "UVMap"},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "uv_layer requires a named source-face page"
+  },
+  {
+    "id": "uv-chart-page-rejects-edges",
+    "tool": "scene_info",
+    "arguments": {"name": "EvalProp", "uv_layer": "UVMap", "faces": true, "edges": true},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "uv_layer requires a named source-face page"
+  },
+  {
+    "id": "density-transform-requires-region",
+    "tool": "mesh_edit",
+    "arguments": {"action": "uv_transform", "name": "EvalProp", "uv_transform": {"faces": [0]}, "target_px_per_m": 512},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "requires target_px_per_m and uv_region together"
+  },
+  {
+    "id": "density-region-requires-target",
+    "tool": "mesh_edit",
+    "arguments": {"action": "uv_transform", "name": "EvalProp", "uv_transform": {"faces": [0]}, "uv_region": {"bounds": [0,0,1,1], "texture_resolution": [2048,1024], "margin_px": 8}},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "requires target_px_per_m and uv_region together"
+  },
+  {
+    "id": "density-transform-rejects-extra-scale",
+    "tool": "mesh_edit",
+    "arguments": {"action": "uv_transform", "name": "EvalProp", "uv_transform": {"faces": [0], "scale": [2,1]}, "target_px_per_m": 512, "uv_region": {"bounds": [0,0,1,1], "texture_resolution": [2048,1024], "margin_px": 8}},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "omit the explicit scale"
+  },
+  {
+    "id": "fbx-triangulate-invalid-type",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "export",
+      "path": "asset.fbx",
+      "names": [
+        "Cube"
+      ],
+      "triangulate": "true"
+    },
+    "kind": "invalid",
+    "modes": [
+      "protocol",
+      "native"
+    ],
+    "error": "validation"
+  },
+  {
+    "id": "fbx-triangulate-wrong-format",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "export",
+      "path": "asset.glb",
+      "names": [
+        "Cube"
+      ],
+      "triangulate": true
+    },
+    "kind": "invalid",
+    "modes": [
+      "protocol",
+      "native"
+    ],
+    "error": "triangulate applies only to FBX"
+  },
+  {
+    "id": "fbx-triangulate-wrong-action",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "save",
+      "path": "scene.blend",
+      "triangulate": true
+    },
+    "kind": "invalid",
+    "modes": [
+      "protocol",
+      "native"
+    ],
+    "error": "Not valid for action=save: triangulate"
+  },
+  {
+    "id": "fbx-triangulate-bake-pair",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "export",
+      "path": "pair.fbx",
+      "bake_pair": {
+        "low": [
+          "Low"
+        ],
+        "high": [
+          "High"
+        ]
+      },
+      "triangulate": true
+    },
+    "kind": "invalid",
+    "modes": [
+      "protocol",
+      "native"
+    ],
+    "error": "Not valid for action=export: triangulate"
+  },
+  {
+    "id": "edge-page-requires-name",
+    "tool": "scene_info",
+    "arguments": {"edges": true},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "edges requires a mesh name"
+  },
+  {
+    "id": "edge-page-conflicting-mode",
+    "tool": "scene_info",
+    "arguments": {"name": "EvalProp", "edges": true, "faces": true},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "cannot be combined"
+  },
+  {
+    "id": "seam-edit-requires-state",
+    "tool": "mesh_edit",
+    "arguments": {"action": "set_seams", "name": "EvalProp", "edge_indices": [0]},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "seam is required for action"
+  },
+  {
+    "id": "seam-edit-duplicate-edges",
+    "tool": "mesh_edit",
+    "arguments": {"action": "set_seams", "name": "EvalProp", "edge_indices": [0,0], "seam": true},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "edge_indices must contain"
+  },
+  {
+    "id": "seam-projection-unused-angle",
+    "tool": "mesh_edit",
+    "arguments": {"action": "unwrap_faces", "name": "EvalProp", "face_indices": [0], "unwrap_method": "conformal", "angle_limit_degrees": 66, "uv_region": {"bounds": [0,0,1,1], "texture_resolution": [2048,1024], "margin_px": 8}},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "angle_limit_degrees applies only"
+  },
+  {
+    "id": "unwrap-faces-missing-region",
+    "tool": "mesh_edit",
+    "arguments": {"action": "unwrap_faces", "name": "EvalProp", "face_indices": [0]},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "uv_region is required for action"
+  },
+  {
+    "id": "unwrap-faces-invalid-region",
+    "tool": "mesh_edit",
+    "arguments": {"action": "unwrap_faces", "name": "EvalProp", "face_indices": [0], "uv_region": {"bounds": [1,0,0,1], "texture_resolution": [2048,1024], "margin_px": 8}},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "validation"
+  },
+  {
+    "id": "unwrap-region-unrelated-action",
+    "tool": "mesh_edit",
+    "arguments": {"action": "unwrap", "name": "EvalProp", "uv_region": {"bounds": [0,0,1,1], "texture_resolution": [2048,1024], "margin_px": 8}},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "Not valid for action=unwrap: uv_region"
+  },
+  {
+    "id": "face-page-requires-name",
+    "tool": "scene_info",
+    "arguments": {"faces": true},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "faces requires a mesh name"
+  },
+  {
+    "id": "extrude-zero-offset",
+    "tool": "mesh_edit",
+    "arguments": {"action": "extrude_faces", "name": "EvalProp", "face_indices": [0], "offset": [0,0,0]},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "nonzero finite"
+  },
+  {
+    "id": "extrude-negative-face",
+    "tool": "mesh_edit",
+    "arguments": {"action": "extrude_faces", "name": "EvalProp", "face_indices": [-1], "offset": [0,0,1]},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "validation"
+  },
+  {
+    "id": "import-non-glb-hash",
+    "tool": "asset_io",
+    "arguments": {"action": "import", "path": "source.fbx", "name": "Prop",
+                  "expected_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "only to GLB imports"
+  },
+  {
+    "id": "project-open-invalid-hash",
+    "tool": "asset_io",
+    "arguments": {"action": "open", "path": "source.blend", "expected_sha256": "bad"},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "validation"
+  },
+  {
+    "id": "project-open-inapplicable-options",
+    "tool": "asset_io",
+    "arguments": {"action": "open", "path": "source.blend", "names": ["Cube"]},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "Not valid for action=open: names"
+  },
   {
     "id": "extract-faces-empty",
     "tool": "mesh_edit",
@@ -67,7 +391,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: new_name"
+    "error": "new_name is required for action"
   },
   {
     "id": "facial-invalid-animation-target",
@@ -97,7 +421,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: animation_target"
+    "error": "Not valid for action=clear_pose: animation_target"
   },
   {
     "id": "nla-edit-empty-settings",
@@ -151,7 +475,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: strip_name"
+    "error": "strip_name is required for action"
   },
   {
     "id": "clip-timing-zero-rate",
@@ -242,7 +566,8 @@
     "required": [
       "/overlap/triangle_pairs",
       "/padding/requested_pixels",
-      "/unique_tile_ready"
+      "/unique_tile_ready",
+      "/dirty"
     ]
   },
   {
@@ -384,7 +709,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: kind"
+    "error": "kind is required for action"
   },
   {
     "id": "object_edit-unrelated-parameter",
@@ -404,7 +729,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: rgba"
+    "error": "Not valid for action=shade: rgba"
   },
   {
     "id": "mesh_edit-missing-argument",
@@ -983,7 +1308,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: uv_layer"
+    "error": "Not valid for action=modifier: uv_layer"
   },
   {
     "id": "set_color-shared-data",
@@ -1202,7 +1527,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: names",
+    "error": "Not valid for action=save: names",
     "absent": [
       "other.blend"
     ]
@@ -1221,7 +1546,14 @@
     "image": true,
     "files": [
       "preview.png"
-    ]
+    ],
+    "required": [
+      "/path",
+      "/mime_type"
+    ],
+    "equals": {
+      "/mime_type": "image/png"
+    }
   },
   {
     "id": "preview-orthographic",
@@ -1241,7 +1573,14 @@
     "image": true,
     "files": [
       "ortho.png"
-    ]
+    ],
+    "required": [
+      "/path",
+      "/mime_type"
+    ],
+    "equals": {
+      "/mime_type": "image/png"
+    }
   },
   {
     "id": "preview-resolution",
@@ -1684,6 +2023,7 @@
     "modes": [
       "model"
     ],
+    "provider": "triposr",
     "equals": {
       "/provider": "TripoSR",
       "/device": "cpu"
@@ -1695,6 +2035,44 @@
     ],
     "files": [
       "generated.glb"
+    ]
+  },
+  {
+    "id": "generate-trellis2-high-bbox",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "generate",
+      "image": "input-model.png",
+      "path": "generated-high.glb",
+      "quality": "high",
+      "bbox": [
+        1.0,
+        0.5,
+        2.0
+      ]
+    },
+    "kind": "success",
+    "modes": [
+      "model"
+    ],
+    "provider": "trellis2-mlx",
+    "timeout_seconds": 3600,
+    "equals": {
+      "/provider": "TRELLIS.2",
+      "/quality": "high",
+      "/bbox": [
+        1.0,
+        0.5,
+        2.0
+      ]
+    },
+    "required": [
+      "/vertices",
+      "/faces",
+      "/input_sha256"
+    ],
+    "files": [
+      "generated-high.glb"
     ]
   },
   {
@@ -1710,6 +2088,48 @@
       "native"
     ],
     "error": "workspace"
+  },
+  {
+    "id": "generate-high-wrong-provider",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "generate",
+      "image": "color.png",
+      "path": "rejected-high.glb",
+      "quality": "high"
+    },
+    "kind": "invalid",
+    "modes": [
+      "native"
+    ],
+    "provider": "triposr",
+    "error": "quality tiers apply only",
+    "absent": [
+      "rejected-high.glb"
+    ]
+  },
+  {
+    "id": "generate-bbox-wrong-provider",
+    "tool": "asset_io",
+    "arguments": {
+      "action": "generate",
+      "image": "color.png",
+      "path": "rejected-bbox.glb",
+      "bbox": [
+        1,
+        1,
+        2
+      ]
+    },
+    "kind": "invalid",
+    "modes": [
+      "native"
+    ],
+    "provider": "triposr",
+    "error": "bbox apply only",
+    "absent": [
+      "rejected-bbox.glb"
+    ]
   },
   {
     "id": "import-empty-name",
@@ -1873,6 +2293,35 @@
       "native"
     ],
     "error": "validation"
+  },
+  {
+    "id": "session-runtime-status",
+    "tool": "session_control",
+    "arguments": {
+      "action": "status"
+    },
+    "kind": "success",
+    "modes": [
+      "native"
+    ],
+    "required": [
+      "/connected",
+      "/generation",
+      "/bridge_compatibility"
+    ]
+  },
+  {
+    "id": "session-restart-lease",
+    "tool": "session_control",
+    "arguments": {
+      "action": "restart"
+    },
+    "kind": "invalid",
+    "modes": [
+      "protocol",
+      "native"
+    ],
+    "error": "restart takes only lease_id"
   },
   {
     "id": "session-stale-project",
@@ -2041,15 +2490,36 @@
     "error": "material_name is required"
   },
   {
+    "id": "preview-gamma-zero",
+    "tool": "render_preview",
+    "arguments": {"path": "invalid-gamma.png", "settings": {"gamma": 0}},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "greater than 0"
+  },
+  {
+    "id": "preview-png-depth-invalid",
+    "tool": "render_preview",
+    "arguments": {"path": "invalid-depth.png", "settings": {"bit_depth": "32"}},
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "'8' or '16'"
+  },
+  {
     "id": "material-uv-layer-too-long",
     "tool": "assign_material",
     "arguments": {
-      "names": ["MaterialTarget"],
+      "names": [
+        "MaterialTarget"
+      ],
       "material_name": "InvalidUV",
       "uv_layer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
     },
     "kind": "invalid",
-    "modes": ["protocol", "native"],
+    "modes": [
+      "protocol",
+      "native"
+    ],
     "error": "at most 63"
   },
   {
@@ -2088,7 +2558,14 @@
     "image": true,
     "files": [
       "lit-preview.png"
-    ]
+    ],
+    "required": [
+      "/path",
+      "/mime_type"
+    ],
+    "equals": {
+      "/mime_type": "image/png"
+    }
   },
   {
     "id": "lit-preview-over-budget",
@@ -2272,7 +2749,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: target_faces"
+    "error": "Not valid for action=decimate_to: target_faces"
   },
   {
     "id": "decimate-to-both-targets",
@@ -2347,7 +2824,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: target_faces"
+    "error": "target_faces is required for action"
   },
   {
     "id": "remesh-quad-preserve",
@@ -2468,7 +2945,9 @@
     ],
     "equals": {
       "/uv_layer": "UVMap_Lightmap",
-      "/overlap_ratio": 0.0
+      "/overlap_ratio": 0.0,
+      "/exact_overlap_pairs": 0,
+      "/pairwise_overlap_area_uv2": 0.0
     }
   },
   {
@@ -2531,7 +3010,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: target_px_per_m"
+    "error": "target_px_per_m is required for action"
   },
   {
     "id": "texel-density-missing-layer",
@@ -2816,7 +3295,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: new_name"
+    "error": "new_name is required for action"
   },
   {
     "id": "rename-existing",
@@ -2873,7 +3352,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: grid"
+    "error": "Not valid for action=add_socket: grid"
   },
   {
     "id": "add-socket-duplicate",
@@ -2921,6 +3400,10 @@
     },
     "required": [
       "/objects/0/checks/topology/non_manifold_edges",
+      "/objects/0/checks/topology/inconsistent_winding_edges",
+      "/objects/0/checks/topology/coincident_vertex_pairs",
+      "/objects/0/checks/topology/sliver_triangles",
+      "/objects/0/checks/topology/self_intersecting_face_pairs",
       "/objects/0/checks/lightmap/overlap_ratio"
     ]
   },
@@ -3058,6 +3541,7 @@
         "AAA_Pair_high"
       ]
     },
+    "required": ["/low/path", "/low/bytes", "/high/path", "/high/bytes"],
     "files": [
       "pair_low.fbx",
       "pair_high.fbx"
@@ -3086,7 +3570,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: names"
+    "error": "Not valid for action=export: names"
   },
   {
     "id": "export-axis-glb",
@@ -3182,7 +3666,14 @@
     "image": true,
     "files": [
       "sheet.png"
-    ]
+    ],
+    "required": [
+      "/path",
+      "/mime_type"
+    ],
+    "equals": {
+      "/mime_type": "image/png"
+    }
   },
   {
     "id": "review-sheet-heatmap",
@@ -3207,7 +3698,14 @@
     "image": true,
     "files": [
       "heat.png"
-    ]
+    ],
+    "required": [
+      "/path",
+      "/mime_type"
+    ],
+    "equals": {
+      "/mime_type": "image/png"
+    }
   },
   {
     "id": "review-sheet-missing-path",
@@ -3413,7 +3911,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: operand"
+    "error": "operand is required for action"
   },
   {
     "id": "boolean-missing-operation",
@@ -3428,7 +3926,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: operation"
+    "error": "operation is required for action"
   },
   {
     "id": "join-missing-names",
@@ -3442,7 +3940,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: names"
+    "error": "names is required for action"
   },
   {
     "id": "array-missing-offset",
@@ -3457,7 +3955,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: offset"
+    "error": "offset is required for action"
   },
   {
     "id": "solidify-missing-thickness",
@@ -3471,7 +3969,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: thickness"
+    "error": "thickness is required for action"
   },
   {
     "id": "duplicate-missing-name",
@@ -3485,7 +3983,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: new_name"
+    "error": "new_name is required for action"
   },
   {
     "id": "unparent-unrelated",
@@ -3500,7 +3998,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: new_name"
+    "error": "Not valid for action=unparent: new_name"
   },
   {
     "id": "move-to-collection-missing",
@@ -3514,7 +4012,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: new_name"
+    "error": "new_name is required for action"
   },
   {
     "id": "duplicate-count-bound",
@@ -3689,7 +4187,8 @@
     "arguments": {
       "action": "solidify",
       "name": "CMP_Plane",
-      "thickness": 0.1
+      "thickness": 0.1,
+      "offset": 0.5
     },
     "kind": "success",
     "modes": [
@@ -3697,7 +4196,26 @@
     ],
     "required": [
       "/triangles"
-    ]
+    ],
+    "equals": {
+      "/offset": 0.5
+    }
+  },
+  {
+    "id": "solidify-offset-range",
+    "tool": "mesh_edit",
+    "arguments": {
+      "action": "solidify",
+      "name": "CMP_Plane",
+      "thickness": 0.1,
+      "offset": 2
+    },
+    "kind": "invalid",
+    "modes": [
+      "protocol",
+      "native"
+    ],
+    "error": "validation"
   },
   {
     "id": "duplicate-success",
@@ -4022,7 +4540,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: bones"
+    "error": "bones is required for action"
   },
   {
     "id": "rig-create-missing-tail",
@@ -4060,7 +4578,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: names"
+    "error": "names is required for action"
   },
   {
     "id": "rig-weights-bound",
@@ -4319,7 +4837,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: poses"
+    "error": "poses is required for action"
   },
   {
     "id": "rig-keyframe-missing-action",
@@ -4348,7 +4866,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: action_name"
+    "error": "action_name is required for action"
   },
   {
     "id": "rig-keyframe-missing-keyframes",
@@ -4363,7 +4881,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: keyframes"
+    "error": "keyframes is required for action"
   },
   {
     "id": "rig-clear-pose-unrelated",
@@ -4387,7 +4905,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: poses"
+    "error": "Not valid for action=clear_pose: poses"
   },
   {
     "id": "rig-keyframe-success",
@@ -5618,7 +6136,7 @@
     "modes": [
       "native"
     ],
-    "error": "does not accept: high",
+    "error": "Not valid for action=curvature: high",
     "absent": [
       "eval-bad-curv.png"
     ]
@@ -5765,7 +6283,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: new_name"
+    "error": "new_name is required for action"
   },
   {
     "id": "shape-key-remove-basis",
@@ -6116,7 +6634,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires"
+    "error": "is required for action"
   },
   {
     "id": "level-snap-missing",
@@ -6132,7 +6650,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires"
+    "error": "is required for action"
   },
   {
     "id": "level-terrain-name",
@@ -6702,6 +7220,54 @@
     ]
   },
   {
+    "id": "clearance-exact-frames-native",
+    "tool": "inspect_skin_clearance",
+    "arguments": {
+      "body": "EvalSkin",
+      "garments": ["MorphSource"],
+      "start_frame": 1,
+      "end_frame": 24,
+      "min_clearance_m": 0.001,
+      "sample_frames": [1, 12.5, 24]
+    },
+    "kind": "success",
+    "modes": ["native"],
+    "equals": {
+      "/frames": [1.0, 12.5, 24.0],
+      "/requested_samples": 3
+    }
+  },
+  {
+    "id": "clearance-invalid-region-name",
+    "tool": "inspect_skin_clearance",
+    "arguments": {
+      "body": "EvalSkin",
+      "garments": ["MorphSource"],
+      "start_frame": 1,
+      "end_frame": 24,
+      "min_clearance_m": 0.001,
+      "region_attribute": ""
+    },
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "validation"
+  },
+  {
+    "id": "clearance-invalid-frame-type",
+    "tool": "inspect_skin_clearance",
+    "arguments": {
+      "body": "EvalSkin",
+      "garments": ["MorphSource"],
+      "start_frame": 1,
+      "end_frame": 24,
+      "min_clearance_m": 0.001,
+      "sample_frames": [true]
+    },
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "validation"
+  },
+  {
     "id": "clearance-invalid-threshold",
     "tool": "inspect_skin_clearance",
     "arguments": {
@@ -6739,6 +7305,52 @@
       "protocol",
       "native"
     ],
+    "error": "validation"
+  },
+  {
+    "id": "clearance-invalid-rest-armature",
+    "tool": "inspect_skin_clearance",
+    "arguments": {
+      "body": "EvalSkin",
+      "garments": ["MorphSource"],
+      "start_frame": 1,
+      "end_frame": 24,
+      "min_clearance_m": 0.001,
+      "sample_frames": [12.5],
+      "rest_armature": ""
+    },
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "validation"
+  },
+  {
+    "id": "clearance-invalid-support-flag",
+    "tool": "inspect_skin_clearance",
+    "arguments": {
+      "body": "EvalSkin",
+      "garments": ["MorphSource"],
+      "start_frame": 1,
+      "end_frame": 24,
+      "min_clearance_m": 0.001,
+      "include_worst_support": "yes"
+    },
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
+    "error": "validation"
+  },
+  {
+    "id": "clearance-invalid-patch-flag",
+    "tool": "inspect_skin_clearance",
+    "arguments": {
+      "body": "EvalSkin",
+      "garments": ["MorphSource"],
+      "start_frame": 1,
+      "end_frame": 24,
+      "min_clearance_m": 0.001,
+      "include_violation_patches": "yes"
+    },
+    "kind": "invalid",
+    "modes": ["protocol", "native"],
     "error": "validation"
   },
   {
@@ -7086,7 +7698,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: expected_sha256"
+    "error": "expected_sha256 is required for action"
   },
   {
     "id": "library-invalid-source-sha",
@@ -7216,7 +7828,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: new_name"
+    "error": "new_name is required for action"
   },
   {
     "id": "instance-variant-rejects-linked",
@@ -7263,7 +7875,7 @@
     "modes": [
       "protocol"
     ],
-    "error": "does not accept"
+    "error": "Not valid for action"
   },
   {
     "id": "shader-set-missing-node",
@@ -7279,7 +7891,7 @@
     "modes": [
       "protocol"
     ],
-    "error": "requires: node"
+    "error": "node is required for action"
   },
   {
     "id": "shader-set-empty-inputs",
@@ -7310,7 +7922,7 @@
     "modes": [
       "protocol"
     ],
-    "error": "does not accept"
+    "error": "Not valid for action"
   },
   {
     "id": "shader-image-needs-node",
@@ -7327,7 +7939,7 @@
     "modes": [
       "protocol"
     ],
-    "error": "requires: node"
+    "error": "node is required for action"
   },
   {
     "id": "shader-image-needs-color-space",
@@ -7365,7 +7977,7 @@
     "modes": [
       "protocol"
     ],
-    "error": "does not accept"
+    "error": "Not valid for action"
   },
   {
     "id": "shader-inspect-rejects-outputs",
@@ -7386,7 +7998,7 @@
     "modes": [
       "protocol"
     ],
-    "error": "does not accept"
+    "error": "Not valid for action"
   },
   {
     "id": "udim-empty-tiles",
@@ -7525,7 +8137,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: uv_transform"
+    "error": "uv_transform is required for action"
   },
   {
     "id": "uv-transform-empty",
@@ -7581,7 +8193,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: amount"
+    "error": "Not valid for action=uv_transform: amount"
   },
   {
     "id": "mesh-single-user-extra-parameter",
@@ -7598,7 +8210,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: components"
+    "error": "Not valid for action=make_single_user: components"
   },
   {
     "id": "mesh-single-user-missing-object",
@@ -7625,7 +8237,7 @@
       "protocol",
       "native"
     ],
-    "error": "requires: names"
+    "error": "names is required for action"
   },
   {
     "id": "material-variant-unrelated-control",
@@ -7643,7 +8255,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: roughness"
+    "error": "Not valid for action=make_unique: roughness"
   },
   {
     "id": "material-variant-shader-edit-parameter",
@@ -7661,7 +8273,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: node"
+    "error": "Not valid for action=make_unique: node"
   },
   {
     "id": "bake-shader-missing-source",
@@ -7677,6 +8289,21 @@
       "native"
     ],
     "error": "requires source"
+  },
+  {
+    "id": "bake-vertex-color-missing-high",
+    "tool": "bake",
+    "arguments": {
+      "map": "vertex_color",
+      "name": "Low",
+      "path": "color.png"
+    },
+    "kind": "invalid",
+    "modes": [
+      "protocol",
+      "native"
+    ],
+    "error": "high is required for action"
   },
   {
     "id": "bake-shader-invalid-source",
@@ -7722,7 +8349,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: high"
+    "error": "Not valid for action=shader: high"
   },
   {
     "id": "bake-shader-invalid-png-precision",
@@ -7759,7 +8386,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: uv_layer"
+    "error": "Not valid for action=save: uv_layer"
   },
   {
     "id": "import-uv-argument",
@@ -7775,7 +8402,7 @@
       "protocol",
       "native"
     ],
-    "error": "does not accept: uv_layer"
+    "error": "Not valid for action=import: uv_layer"
   },
   {
     "id": "empty-export-uv",
@@ -7794,5 +8421,27 @@
       "native"
     ],
     "error": "validation"
-  }
+  },
+  {"id": "delete-create", "tool": "object_edit", "arguments": {"action": "create_primitive", "name": "EvalDelete", "kind": "cube"}, "kind": "success", "modes": ["native"]},
+  {"id": "delete-native", "tool": "object_edit", "arguments": {"action": "delete", "name": "EvalDelete"}, "kind": "success", "modes": ["native"], "equals": {"/deleted": ["EvalDelete"], "/count": 1}},
+  {"id": "region-uv-missing-layer", "tool": "scene_info", "arguments": {"name": "EvalProp", "region": {"seed": 0, "stop_at": ["uv"]}}, "error": "require uv_layer", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "region-uv-unused-layer", "tool": "scene_info", "arguments": {"name": "EvalProp", "region": {"seed": 0}, "uv_layer": "UVMap"}, "error": "exclude it", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "uv-identity-invalid", "tool": "mesh_edit", "arguments": {"action": "uv_transform", "name": "EvalProp", "expected_uv_sha256": "bad", "uv_transform": {"faces": [0]}}, "error": "validation", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "uv-identity-unrelated-action", "tool": "mesh_edit", "arguments": {"action": "unwrap", "name": "EvalProp", "expected_uv_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "error": "Not valid for action=unwrap: expected_uv_sha256", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "modifier-update-missing-name", "tool": "mesh_edit", "arguments": {"action": "modifier_update", "name": "EvalProp", "amount": 0.1}, "error": "modifier_name is required for action", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "modifier-update-missing-amount", "tool": "mesh_edit", "arguments": {"action": "modifier_update", "name": "EvalProp", "modifier_name": "Bevel"}, "error": "requires: amount", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "modifier-remove-unused-amount", "tool": "mesh_edit", "arguments": {"action": "modifier_remove", "name": "EvalProp", "modifier_name": "Bevel", "amount": 0.1}, "error": "Not valid for action=modifier_remove: amount", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "modifier-name-empty", "tool": "mesh_edit", "arguments": {"action": "modifier_remove", "name": "EvalProp", "modifier_name": ""}, "error": "validation", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "modifier-map-and-amount", "tool": "mesh_edit", "arguments": {"action": "modifier_update", "name": "EvalProp", "modifier_name": "Bevel", "amount": 0.1, "modifier_settings": {"segments": 8}}, "error": "exclusively", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "modifier-map-unused-action", "tool": "mesh_edit", "arguments": {"action": "modifier_remove", "name": "EvalProp", "modifier_name": "Bevel", "modifier_settings": {"segments": 8}}, "error": "Not valid for action=modifier_remove: modifier_settings", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "modifier-map-list", "tool": "mesh_edit", "arguments": {"action": "modifier_update", "name": "EvalProp", "modifier_name": "Bevel", "modifier_settings": []}, "error": "validation", "kind": "invalid", "modes": ["protocol", "native"]},
+  {"id": "shader-connect-empty-bindings", "tool": "assign_material", "arguments": {"action": "connect", "material_name": "ArtistFinish", "node": "Surface", "inputs": {}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "1 to 32 socket bindings"},
+  {"id": "shader-connect-malformed-binding", "tool": "assign_material", "arguments": {"action": "connect", "material_name": "ArtistFinish", "node": "Surface", "inputs": {"Color": {"node": "Tint"}}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "Link bindings require"},
+  {"id": "shader-connect-rejects-defaults", "tool": "assign_material", "arguments": {"action": "connect", "material_name": "ArtistFinish", "node": "Surface", "inputs": {"Color": {"node": "Tint", "socket": "Color"}}, "outputs": {"Value": 1}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "Not valid for action"},
+  {"id": "shader-disconnect-rejects-replacement", "tool": "assign_material", "arguments": {"action": "disconnect", "material_name": "ArtistFinish", "node": "Surface", "inputs": {"Color": {"node": "Tint", "socket": "Color"}}, "update_existing": true}, "kind": "invalid", "modes": ["protocol", "native"], "error": "does not accept update_existing"},
+  {"id": "node-create-needs-type", "tool": "assign_material", "arguments": {"material_name": "Glaze", "action": "create_node", "node": "Noise"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "node_type is required for action"},
+  {"id": "node-create-needs-name", "tool": "assign_material", "arguments": {"material_name": "Glaze", "action": "create_node", "node_type": "ShaderNodeMath"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "node is required for action"},
+  {"id": "node-types-excludes-settings", "tool": "assign_material", "arguments": {"material_name": "Glaze", "action": "node_types", "node_settings": {}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "Not valid for action"},
+  {"id": "node-create-excludes-links", "tool": "assign_material", "arguments": {"material_name": "Glaze", "action": "create_node", "node": "Noise", "node_type": "ShaderNodeTexNoise", "inputs": {"Scale": 2}}, "kind": "invalid", "modes": ["protocol", "native"], "error": "Not valid for action"},
+  {"id": "shader-input-excludes-node-type", "tool": "assign_material", "arguments": {"material_name": "Glaze", "action": "set_inputs", "node": "Noise", "inputs": {"Scale": 2}, "node_type": "ShaderNodeTexNoise"}, "kind": "invalid", "modes": ["protocol", "native"], "error": "Not valid for action"}
 ]

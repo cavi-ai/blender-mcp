@@ -1,27 +1,40 @@
 """Start a dedicated Blender bridge without replacing an occupied session."""
 
 import os
-import shutil
+import secrets
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
+from cavi_mcp_core import apps
+from cavi_mcp_core import workspace as core_workspace
+
+from . import process_launch
 from .client import BridgeClient
-from .paths import environment_path
+
+BLENDER = Path("/Applications/Blender.app/Contents/MacOS/Blender")
+
+
+def workspace_root():
+    """The configured workspace; ``CAVI_BLENDER_WORKSPACE`` must be an absolute path."""
+    return core_workspace.root("CAVI_BLENDER_WORKSPACE",
+                               default=Path.home() / "Documents/CaviBlender")
+
+
+def blender_executable():
+    """Blender from ``CAVI_BLENDER_BIN``, the macOS app or ``PATH``."""
+    executable = apps.find_executable(BLENDER, "blender", "CAVI_BLENDER_BIN", None).path
+    if executable is None or not os.access(executable, os.X_OK):
+        raise FileNotFoundError("Blender is unavailable; set CAVI_BLENDER_BIN to its executable")
+    return str(executable)
 
 
 def start_runtime(project=None, background=False):
-    workspace = environment_path(
-        "CAVI_BLENDER_WORKSPACE", Path.home() / "Documents/CaviBlender"
-    ).resolve()
-    source = None
-    if project is not None:
-        source = (workspace / project).resolve()
-        if Path(project).is_absolute() or not source.is_relative_to(workspace):
-            raise ValueError("Project must stay inside the workspace")
-        if source.suffix.lower() != ".blend" or not source.is_file():
-            raise ValueError("Project must be an existing workspace .blend file")
+    owned = bool(os.environ.get(process_launch.OWNER))
+    if owned and not background:
+        raise RuntimeError("Supervised Blender launches require background mode")
+    workspace = workspace_root()
+    source = None if project is None else core_workspace.input_file(workspace, project, {".blend"})
     client = BridgeClient()
     try:
         scene = client.call("scene_info", {"limit": 1})
@@ -32,17 +45,15 @@ def start_runtime(project=None, background=False):
                 "Cannot confirm that the bridge is unavailable; inspect status before starting"
             ) from exc
     else:
+        if owned:
+            raise RuntimeError("A Blender bridge is already connected; inspect its existing ownership")
         if source is not None and scene.get("file") != str(source):
             raise RuntimeError("A different Blender project is connected; it was left untouched")
         return {"connected": True, "launch_requested": False,
                 "workspace": scene.get("workspace"), "file": scene.get("file"),
                 "version": scene.get("version"), "bridge": scene.get("bridge"),
                 "object_count": scene.get("total", len(scene.get("objects", [])))}
-    configured = os.environ.get("CAVI_BLENDER_BIN")
-    default = "/Applications/Blender.app/Contents/MacOS/Blender" if sys.platform == "darwin" else ""
-    executable = configured or shutil.which("blender") or default
-    if not executable or not Path(executable).is_file() or not os.access(executable, os.X_OK):
-        raise FileNotFoundError("Blender is unavailable; set CAVI_BLENDER_BIN to its executable")
+    executable = blender_executable()
     connection = client.config.expanduser().resolve()
     connection.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     workspace.mkdir(parents=True, exist_ok=True)
@@ -53,12 +64,17 @@ def start_runtime(project=None, background=False):
     command.extend(["--python-exit-code", "1", "--python", str(Path(__file__).with_name("bootstrap.py"))])
     env = dict(os.environ, CAVI_BLENDER_CONNECTION=str(connection),
                CAVI_BLENDER_WORKSPACE=str(workspace))
+    env = process_launch.environment(env)
+    native_command, launch_id = command, secrets.token_hex(16) if owned else None
+    command = process_launch.command(command, env=env,launch_id=launch_id)
     fd, log_path = tempfile.mkstemp(prefix="launch-", suffix=".log", dir=connection.parent)
     with os.fdopen(fd, "wb") as log:
         process = subprocess.Popen(
             command, env=env, stdin=subprocess.DEVNULL, stdout=log,
             stderr=subprocess.STDOUT, start_new_session=True,
         )
+    if owned:
+        process_launch.wait_registered(process,env=env,launch_id=launch_id,args=native_command)
     return {"connected": False, "launch_requested": True, "pid": process.pid,
             "background": background,
             "workspace": str(workspace), "log": log_path,

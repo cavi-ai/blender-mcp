@@ -4,13 +4,35 @@ import base64
 import hashlib
 import json
 import math
+import os
 import re
 import struct
 from pathlib import Path
 
-MAX_BYTES = 64 * 1024 * 1024
-MAX_FBX_BYTES = 64 * 1024 * 1024
+from cavi_mcp_core import files as core_files
+from cavi_mcp_core import workspace as core_workspace
+
+from .blender_errors import PreflightRejected
+
+DEFAULT_MAX_BYTES = 64 * 1024 * 1024
+SOURCE_MAX_BYTES = "CAVI_BLENDER_SOURCE_MAX_BYTES"
+# Default ceiling for callers that still import the previous names.
+MAX_BYTES = DEFAULT_MAX_BYTES
+MAX_FBX_BYTES = DEFAULT_MAX_BYTES
+
+
+def max_bytes():
+    """Configured source-file and GLB byte ceiling."""
+    raw = os.environ.get(SOURCE_MAX_BYTES, "").strip()
+    if not raw:
+        return DEFAULT_MAX_BYTES
+    if not raw.isdigit() or int(raw) < 1:
+        raise ValueError(f"{SOURCE_MAX_BYTES} must be a positive whole number of bytes")
+    return int(raw)
+
+
 MAX_GEOMETRY = 500_000
+MAX_ACCESSOR_BYTES = 64 * 1024 * 1024
 MAX_SKINS = 16
 MAX_JOINTS = 512
 MAX_TOTAL_JOINTS = 1024
@@ -23,6 +45,53 @@ MAX_MORPH_TARGETS = 64
 MAX_TOTAL_MORPH_TARGETS = 256
 TARGET_ATTRIBUTES = {"POSITION", "NORMAL", "TANGENT"}
 
+
+def _over_budget(count, limit, message):
+    if count > limit:
+        raise RuntimeError(message)
+
+
+def check_imported_armatures(count):
+    _over_budget(count, MAX_SKINS, "Imported armatures exceed the import budget")
+
+
+def check_imported_bones(total, per_armature):
+    message = "Imported bones exceed the import budget"
+    _over_budget(total, MAX_TOTAL_JOINTS, message)
+    for count in per_armature:
+        _over_budget(count, MAX_JOINTS, message)
+
+
+def check_imported_vertex_groups(count):
+    _over_budget(count, MAX_JOINTS, "Imported skins exceed the vertex-group budget")
+
+
+def check_imported_skinned_meshes(count):
+    _over_budget(count, MAX_SKINNED_MESHES, "Imported skinned meshes exceed the import budget")
+
+
+def check_imported_actions(count):
+    _over_budget(count, MAX_ANIMATIONS, "Imported actions exceed the import budget")
+
+
+def check_imported_shape_keys(count):
+    _over_budget(count, MAX_MORPH_TARGETS, "Imported shape keys exceed the import budget")
+
+
+def check_imported_morph_targets(total):
+    _over_budget(total, MAX_TOTAL_MORPH_TARGETS, "Imported morph targets exceed the import budget")
+
+
+def check_imported_shape_key_actions(count):
+    _over_budget(count, MAX_ANIMATIONS, "Imported shape-key actions exceed the import budget")
+
+
+def verify_expected_sha256(expected, actual):
+    if expected is not None:
+        if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise PreflightRejected("expected_sha256 must be a lowercase SHA-256")
+        if expected != actual:
+            raise PreflightRejected("GLB does not match expected_sha256")
 
 def image_size(data):
     if len(data) >= 24 and data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
@@ -49,17 +118,12 @@ def image_size(data):
     raise ValueError("Embedded image must be a bounded PNG or JPEG")
 
 
-def inspect_glb(workspace, name):
-    root = Path(workspace).expanduser().resolve(strict=True)
-    path = (root / name).resolve()
-    if Path(name).is_absolute() or not path.is_relative_to(root):
-        raise ValueError("Input must stay inside the workspace")
-    if path.suffix.lower() != ".glb" or not path.is_file():
-        raise ValueError("Input must be a GLB file")
-    with path.open("rb") as stream:
-        data = stream.read(MAX_BYTES + 1)
-    if not 20 <= len(data) <= MAX_BYTES:
-        raise ValueError("GLB must be at most 64 MiB")
+def inspect_glb(workspace, name, *, limit=None):
+    if limit is None:
+        limit = max_bytes()
+    path, data = workspace_bytes(workspace, name, {".glb"}, "GLB", limit=limit)
+    if len(data) < 20:
+        raise ValueError(f"GLB must be at most {limit} bytes")
     magic, version, size = struct.unpack("<4sII", data[:12])
     if magic != b"glTF" or version != 2 or size != len(data):
         raise ValueError("Invalid GLB header or length")
@@ -163,7 +227,7 @@ def inspect_glb(workspace, name):
         if kind not in components or component not in byte_sizes:
             raise ValueError("Invalid geometry accessor metadata")
         allocated += count * components[kind] * byte_sizes[component]
-    if allocated > MAX_BYTES:
+    if allocated > MAX_ACCESSOR_BYTES:
         raise ValueError("Declared geometry exceeds the import budget")
 
     def accessor_at(index):
@@ -462,19 +526,10 @@ def inspect_glb(workspace, name):
 
 
 def inspect_fbx(workspace, name):
-    root = Path(workspace).expanduser().resolve(strict=True)
-    try:
-        path = (root / name).resolve(strict=True)
-    except (FileNotFoundError, OSError) as exc:
-        raise ValueError("FBX does not exist inside the workspace") from exc
-    if Path(name).is_absolute() or not path.is_relative_to(root):
-        raise ValueError("Input must stay inside the workspace")
-    if path.suffix.lower() != ".fbx" or not path.is_file():
-        raise ValueError("Input must be an FBX file")
-    with path.open("rb") as stream:
-        data = stream.read(MAX_FBX_BYTES + 1)
-    if not 27 <= len(data) <= MAX_FBX_BYTES:
-        raise ValueError("FBX must be at most 64 MiB")
+    limit = max_bytes()
+    path, data = workspace_bytes(workspace, name, {".fbx"}, "FBX", limit)
+    if not 27 <= len(data) <= limit:
+        raise ValueError(f"FBX must be at most {limit} bytes")
     binary = data.startswith(b"Kaydara FBX Binary")
     ascii_file = data.lstrip().startswith(b";") and b"FBX" in data[:1024]
     if not (binary or ascii_file):
@@ -485,18 +540,10 @@ def inspect_fbx(workspace, name):
 
 def inspect_obj(workspace, name):
     root = Path(workspace).expanduser().resolve(strict=True)
-    try:
-        path = (root / name).resolve(strict=True)
-    except (FileNotFoundError, OSError) as exc:
-        raise ValueError("OBJ does not exist inside the workspace") from exc
-    if Path(name).is_absolute() or not path.is_relative_to(root):
-        raise ValueError("Input must stay inside the workspace")
-    if path.suffix.lower() != ".obj" or not path.is_file():
-        raise ValueError("Input must be an OBJ file")
-    with path.open("rb") as stream:
-        data = stream.read(MAX_BYTES + 1)
-    if not 0 < len(data) <= MAX_BYTES:
-        raise ValueError("OBJ must be at most 64 MiB")
+    path, data = workspace_bytes(root, name, {".obj"}, "OBJ")
+    limit = max_bytes()
+    if not 0 < len(data) <= limit:
+        raise ValueError(f"OBJ must be at most {limit} bytes")
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -555,19 +602,11 @@ def inspect_obj(workspace, name):
 
 def inspect_usd(workspace, name):
     root = Path(workspace).expanduser().resolve(strict=True)
-    try:
-        path = (root / name).resolve(strict=True)
-    except (FileNotFoundError, OSError) as exc:
-        raise ValueError("USD does not exist inside the workspace") from exc
-    if Path(name).is_absolute() or not path.is_relative_to(root):
-        raise ValueError("Input must stay inside the workspace")
+    path, data = workspace_bytes(root, name, {".usd", ".usda", ".usdc"}, "USD")
     suffix = path.suffix.lower()
-    if suffix not in {".usd", ".usda", ".usdc"} or not path.is_file():
-        raise ValueError("Input must be a USD file")
-    with path.open("rb") as stream:
-        data = stream.read(MAX_BYTES + 1)
-    if not 0 < len(data) <= MAX_BYTES:
-        raise ValueError("USD must be at most 64 MiB")
+    limit = max_bytes()
+    if not 0 < len(data) <= limit:
+        raise ValueError(f"USD must be at most {limit} bytes")
     binary = data.startswith(b"PXR-USDC")
     text_data = None
     if suffix == ".usdc":
@@ -601,3 +640,76 @@ def inspect_usd(workspace, name):
                 raise ValueError("USD assets are limited to 128 references")
     return {"path": str(path), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
             "format": "usd", "binary": binary, "asset_references": references}
+
+
+def workspace_bytes(workspace, name, suffixes, label, limit=None):
+    """A workspace file's path and bytes; refuses escapes, other types and changes while read."""
+    if limit is None:
+        limit = max_bytes()
+    root = Path(workspace).expanduser()
+    try:
+        path = core_workspace.input_file(root, name, suffixes)
+    except ValueError:
+        if isinstance(name, str) and not (root / name).exists():
+            raise ValueError(f"{label} does not exist inside the workspace") from None
+        raise ValueError(f"Input must be a {label} file inside the workspace "
+                         f"({', '.join(sorted(suffixes))})") from None
+    if not 0 < path.stat().st_size <= limit:
+        raise ValueError(f"{label} must be at most {limit} bytes")
+    return path, core_files.read_bytes(path, limit)
+
+
+def receipt(path, data, kind, **fields):
+    return {"path": str(path), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+            "format": kind, **fields}
+
+
+def inspect_stl(workspace, name):
+    path, data = workspace_bytes(workspace, name, {".stl"}, "STL")
+    count = struct.unpack_from("<I", data, 80)[0] if len(data) >= 84 else -1
+    binary = len(data) == 84 + 50 * count
+    if binary:
+        triangles = count
+    else:
+        try:
+            text = data.decode("ascii").lower()
+        except UnicodeDecodeError as exc:
+            raise ValueError("Expected an ASCII or binary STL file") from exc
+        if not text.lstrip().startswith("solid"):
+            raise ValueError("Expected an ASCII or binary STL file")
+        triangles = text.count("endfacet")
+    if not 0 < triangles <= MAX_GEOMETRY:
+        raise ValueError("STL needs 1 to 500000 triangles")
+    return receipt(path, data, "stl", binary=binary, triangles=triangles)
+
+
+PLY_ENCODINGS = {"ascii", "binary_little_endian", "binary_big_endian"}
+
+
+def inspect_ply(workspace, name):
+    path, data = workspace_bytes(workspace, name, {".ply"}, "PLY")
+    end = data.find(b"end_header", 0, 65536)
+    try:
+        lines = data[:max(end, 0)].decode("ascii").splitlines()
+    except UnicodeDecodeError as exc:
+        raise ValueError("Expected an ASCII PLY header") from exc
+    if end < 0 or not lines or lines[0].strip() != "ply":
+        raise ValueError("Expected a PLY header")
+    encoding, counts = None, {}
+    for line in lines[1:]:
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "format" and parts[1] in PLY_ENCODINGS:
+            encoding = parts[1]
+        elif len(parts) == 3 and parts[0] == "element" and parts[2].isdigit():
+            counts[parts[1]] = int(parts[2])
+    vertices, faces = counts.get("vertex", 0), counts.get("face", 0)
+    if encoding is None or not 0 < vertices <= MAX_GEOMETRY or not 0 < faces <= MAX_GEOMETRY:
+        raise ValueError("PLY needs a format, 1 to 500000 vertices and 1 to 500000 faces")
+    return receipt(path, data, "ply", encoding=encoding, vertices=vertices, faces=faces)
+
+
+def inspect_abc(workspace, name):
+    path, data = workspace_bytes(workspace, name, {".abc"}, "Alembic")
+    if not data.startswith(b"Ogawa"):
+        raise ValueError("Expected an Ogawa Alembic file")
+    return receipt(path, data, "abc")

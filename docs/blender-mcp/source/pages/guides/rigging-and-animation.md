@@ -8,6 +8,7 @@ Every call needs a `lease_id` and an OBJECT-mode session.
 | Action | Use |
 | --- | --- |
 | `create` | New armature from 1–128 `bones` and an optional `location` |
+| `edit_bones` | Add or replace `bones` and remove `names` on an existing armature |
 | `bind` | Automatic weights from `name` armature to 1–16 `names` meshes |
 | `weights` | Clean, limit and normalize weights on one skinned mesh |
 | `assign_weights` | Set exact deform-bone weights on declared vertices |
@@ -25,6 +26,34 @@ Every call needs a `lease_id` and an OBJECT-mode session.
 | `nla_push` | Move an action into an NLA track/strip |
 | `nla_edit` | Edit one named strip's trim, timing and blend settings |
 | `nla_remove` | Remove one strip, one track, or every track |
+| `metarig` | New Rigify metarig from a `template`, fitted to a `source` mesh or placed at `location` |
+| `generate_rig` | Generate a Rigify rig named `new_name` from the `name` metarig |
+
+## Rigify rigs
+
+Rigify is Blender's bundled auto-rigging add-on. The session enables it on first
+use; in your own Blender it then shows as enabled in Preferences > Add-ons.
+
+1. Call `metarig` with `name`, a `template` and the character mesh as `source`.
+   `basic_human` has 29 bones and no fingers or face; `human` adds fingers and
+   face (159 bones); `basic_quadruped` has 34. With `source`, the metarig's
+   bones are scaled to the mesh's height, its feet sit at the mesh's base and it
+   is centred on the mesh; object scale stays 1. Without `source`, it is placed
+   at `location`.
+2. Move joints onto the character with `edit_bones`. The response lists every
+   metarig bone with its head and tail.
+3. Call `generate_rig` with the metarig as `name` and the rig name as
+   `new_name`. The response lists `deform_bones` (`DEF-` bones). A generated
+   `basic_human` rig has 222 bones, 35 of them deform bones. A failed generation
+   removes everything it created.
+4. `bind` the character mesh to the generated rig. Automatic weights use its
+   deform bones.
+5. Pose and key the generated controls (for example `torso` or `hand_ik.L`) with
+   `pose` and `keyframe`.
+6. Export the skinned mesh with `asset_io` `export`, `animations: true`, to FBX
+   or GLB. The file holds every rig bone, and the deform bones carry the motion
+   of the keyed controls. Add `deform_only: true` for a game engine: GLB then
+   holds the 35 deform bones, FBX 56.
 
 ## Facial performance layers
 
@@ -72,13 +101,21 @@ Bone specifications take `name`, `head`, `tail`, `parent`, `connect`, `deform`
 and `roll_degrees`.
 
 Armatures require unique names, nonzero lengths, acyclic parents, and connected
-bones that meet their parent tail. Bone names are limited to 63 UTF-8 bytes and
-armatures to 128 bones.
+bones that meet their parent tail. Bone names are limited to 63 UTF-8 bytes. A
+call takes 1–128 bone specifications; armatures hold up to 512 bones.
+
+`edit_bones` takes full specifications: a listed bone that exists is moved,
+reparented and reflagged; a new name is added. The final hierarchy is checked
+before any edit, so moving a parent tail needs its connected children listed
+too. Removing a bone reparents its children to the nearest surviving ancestor,
+disconnected. Bones with nonzero skin weights on a mesh bound to the armature
+are refused. The armature must be local and single-user; a failed edit restores
+the previous bones.
 
 ## Binding and weights
 
 Automatic binding requires 1–16 single-user meshes without modifiers or shape
-keys, at most 50,000 vertices and 64 bones. Binding snapshots mesh data and
+keys, at most 50,000 vertices and 64 deform bones. Binding snapshots mesh data and
 restores it on failure.
 
 `weights` affects deform-bone groups only. It is bounded to 100,000 vertices,
@@ -143,8 +180,10 @@ tolerance, and compare the bake and actual export round trip.
 `inspect_rig` can sample a clip. Set `action` to a clip name, or omit it to use
 the active action, and pass `checks`:
 
-- `root_motion` reports root-bone displacement, horizontal and vertical travel,
-  maximum travel and whether the clip loops.
+- `root_motion` retains armature-space displacement and its existing positional
+  loop flag. The labelled `world_space` values apply each sampled armature world
+  transform and the scene unit scale to report root positions and distances in
+  metres. Its positional seam does not establish a full-pose loop.
 - `loop` compares first and last bone matrices for translation, rotation and
   scale.
 - `deformation` reports evaluated mesh bounds, maximum dimensions, dimension
@@ -165,7 +204,9 @@ source bone maps to one target bone, target bones are used at most once, and
 every named bone must exist.
 
 By default every whole source frame is keyed, up to 1,000 frames. `samples`
-selects 2–256 evenly spaced frames instead. Armatures are limited to 512 bones,
+selects 2–256 evenly spaced frames instead. The transfer checks that each keyed
+pose matrix round-trips within 0.0001 and fails instead of keeping a pose the
+target hierarchy cannot represent. Armatures are limited to 512 bones,
 mappings to 128 pairs and the result to 100,000 keyframes. The result reports
 mapped and unmapped bones.
 
@@ -429,10 +470,14 @@ start-foot world rotation during the hold. IK stretching is disabled. This is a
 planar stance correction, not stance inference, terrain fitting, pelvis solving
 or an automatic guarantee of reachability.
 
-The receipt identifies the new rig, skins, controls, constraints and blend ranges.
-Setup failures remove generated copies and controls; errors after editing begins
-remain uncertain at the transport boundary. Save the editable working source and
-inspect the returned rig with the same contact windows and deformation checks.
+The receipt identifies the new rig, skins, controls, constraints and blend ranges,
+and `contact_validation` is the contact measurement for the declared windows.
+A window that misses its drift or height tolerance removes the generated copy.
+When `samples` can hold every integer frame in the window, those frames are the
+measurement and `all_frames_tested` is true. Otherwise the measurement is the
+evenly spaced subset. Setup failures remove generated copies and controls; errors
+after editing begins remain uncertain at the transport boundary. Save the editable
+working source and inspect deformation on the returned rig.
 Unreachable anchors or unsuitable poles must fail review rather than relax the
 contact tolerance. Bake that corrected rig again for constraint-free exports, then
 perform the existing sampled skin and FBX/GLB comparisons. Inspect transitions,

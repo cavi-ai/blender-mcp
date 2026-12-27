@@ -2,35 +2,65 @@
 
 import hashlib
 import hmac
+import importlib
 import json
 import math
 import os
 import queue
 import secrets
+import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import bpy
-from mathutils import Euler, Quaternion, Vector
+from cavi_mcp_core import workspace as core_workspace
+from mathutils import Vector
 
 from .blender_errors import PreflightRejected
+from .blender_lookup import (
+    MAX_MODIFIERS,
+    RENDERLESS,
+    editable_mesh,
+    info,
+    new_name,
+    number,
+    obj,
+    output_file,
+    selected,
+    set_rotation,
+    set_workspace,
+    vector,
+)
 from .bridge_contract import expected_bridge
+from .framing import fit_perspective
 from .geometry import validate_mesh
 from .source_identity import LoadedSource
 
 _LOADED_BRIDGE = expected_bridge()
+from .blender_rig_dispatch import RIG_EDIT
 from .importing import (
-    MAX_BYTES,
-    MAX_FBX_BYTES,
     MAX_GEOMETRY,
+    check_imported_actions,
+    check_imported_armatures,
+    check_imported_bones,
+    check_imported_morph_targets,
+    check_imported_shape_key_actions,
+    check_imported_shape_keys,
+    check_imported_skinned_meshes,
+    check_imported_vertex_groups,
+    inspect_abc,
     inspect_fbx,
     inspect_glb,
     inspect_obj,
+    inspect_ply,
+    inspect_stl,
     inspect_usd,
+    max_bytes,
+    verify_expected_sha256,
 )
 from .lease import Lease
 from .operations import (
@@ -38,15 +68,15 @@ from .operations import (
     LEASE_FREE,
     MAX_REQUEST_BYTES,
     MAX_TIMEOUT,
+    SOURCE_PRESERVING,
 )
-from .paths import destination, environment_path
-from .presets import AXIS_PRESETS
 
 _server = None
 _jobs = queue.Queue(maxsize=8)
 _token = None
 _connection = None
 _workspace = None
+set_workspace(_workspace)
 _lease = Lease()
 _project_epoch = secrets.token_hex(16)
 _loaded_source = LoadedSource()
@@ -54,15 +84,11 @@ GEOMETRY = frozenset({"decimate_to", "remesh_quad", "lod_chain", "lightmap_uv", 
                       "collision", "cleanup_mesh"})
 COMPOSE = frozenset({"boolean_mesh", "join_meshes", "separate_mesh", "extract_faces", "mirror_mesh",
                      "array_mesh", "solidify_mesh"})
-RIG = frozenset({"create_armature", "bind_skin", "repair_weights"})
-ANIMATION = frozenset({"pose_rig", "keyframe_rig", "clear_pose"})
 OBJECTS = frozenset({"make_mesh_single_user", "apply_transforms", "set_origin", "snap_to_grid", "rename_object",
                      "add_socket", "duplicate_object", "parent_object", "unparent_object",
-                     "move_to_collection"})
-MAX_MODIFIERS = 16
+                     "move_to_collection", "object_keyframe", "set_visibility"})
 MAX_EVALUATED_FACES = 500000
 COLOR_TAG = "cavi_color_owner"
-RENDERLESS = frozenset({"CAMERA", "LIGHT", "LIGHT_PROBE", "LIGHTPROBE", "SPEAKER"})
 
 
 @bpy.app.handlers.persistent
@@ -80,156 +106,6 @@ def project_saved(_):
 def project_identity():
     value = (os.getpid(), _project_epoch, bpy.data.filepath, bpy.context.scene.as_pointer())
     return hashlib.sha256(repr(value).encode()).hexdigest()
-
-
-def vector(values, size=3):
-    if not isinstance(values, (tuple, list)) or len(values) != size:
-        raise ValueError(f"Expected {size} components")
-    if any(type(v) not in (float, int) or not math.isfinite(v) or abs(v) > 1e6 for v in values):
-        raise ValueError("Expected bounded finite numbers")
-    return values
-
-
-def number(value, low, high, label):
-    if type(value) not in (float, int) or not math.isfinite(value) or not low <= value <= high:
-        raise ValueError(f"{label} must be a number from {low} to {high}")
-    return float(value)
-
-
-def obj(name, mesh=False):
-    value = bpy.data.objects.get(name)
-    if value is None or value.name not in bpy.context.scene.objects:
-        raise ValueError("Object does not exist in the current scene")
-    if mesh and value.type != "MESH":
-        raise ValueError("Object must be a mesh")
-    return value
-
-
-def editable_mesh(name):
-    value = obj(name, mesh=True)
-    if value.data.users > 1:
-        raise ValueError("Mesh data is shared; use object_edit make_single_user before editing")
-    return value
-
-
-def rotation(value):
-    mode = value.rotation_mode
-    if mode == "QUATERNION":
-        return value.rotation_quaternion.normalized()
-    if mode == "AXIS_ANGLE":
-        angle, *axis = value.rotation_axis_angle
-        axis = Vector(axis)
-        return Quaternion() if axis.length < 1e-12 else Quaternion(axis.normalized(), angle)
-    return value.rotation_euler.to_quaternion()
-
-
-def set_rotation(value, degrees):
-    euler = Euler([math.radians(v) for v in degrees], "XYZ")
-    mode = value.rotation_mode
-    if mode == "QUATERNION":
-        value.rotation_quaternion = euler.to_quaternion()
-    elif mode == "AXIS_ANGLE":
-        axis, angle = euler.to_quaternion().to_axis_angle()
-        value.rotation_axis_angle = (angle, *axis)
-    elif mode == "XYZ":
-        value.rotation_euler = euler
-    else:
-        value.rotation_euler = euler.to_matrix().to_euler(mode, value.rotation_euler)
-
-
-def info(value):
-    angles = (
-        value.rotation_euler if value.rotation_mode == "XYZ" else rotation(value).to_euler("XYZ")
-    )
-    result = {
-        "name": value.name,
-        "type": value.type,
-        "location": list(value.location),
-        "rotation_degrees": [math.degrees(v) for v in angles],
-        "rotation_mode": value.rotation_mode,
-        "scale": list(value.scale),
-        "dimensions": list(value.dimensions),
-        "parent": value.parent.name if value.parent else None,
-        "children": len(value.children),
-        "collections": [item.name for item in value.users_collection],
-        "modifiers": [{"name": m.name, "type": m.type} for m in value.modifiers],
-    }
-    if value.type == 'CAMERA':
-        data = value.data
-        result['camera'] = {'projection': data.type, 'focal_length_mm': data.lens,
-            'sensor_width_mm': data.sensor_width, 'ortho_scale': data.ortho_scale,
-            'clip': [data.clip_start, data.clip_end], 'shift': [data.shift_x, data.shift_y],
-            'depth_of_field': data.dof.use_dof, 'focus_distance': data.dof.focus_distance,
-            'fstop': data.dof.aperture_fstop}
-    elif value.type == 'LIGHT':
-        data = value.data
-        result['light'] = {'type': data.type, 'energy': data.energy, 'color': list(data.color)}
-    if value.type == "MESH":
-        result.update(
-            vertices=len(value.data.vertices),
-            polygons=len(value.data.polygons),
-            uv_layers=len(value.data.uv_layers),
-            materials=[slot.material.name if slot.material else None
-                       for slot in value.material_slots],
-            shape_keys=(len(value.data.shape_keys.key_blocks) - 1
-                       if value.data.shape_keys is not None else 0),
-            shape_key_names=([block.name for block in
-                              value.data.shape_keys.key_blocks[1:]][:64]
-                             if value.data.shape_keys is not None else []),
-            shape_key_action=(
-                value.data.shape_keys.animation_data.action.name
-                if value.data.shape_keys is not None
-                and value.data.shape_keys.animation_data is not None
-                and value.data.shape_keys.animation_data.action is not None else None),
-        )
-    return result
-
-
-@contextmanager
-def selected(objects):
-    if bpy.context.mode != "OBJECT":
-        raise ValueError("Switch Blender to Object Mode before this operation")
-    previous = list(bpy.context.selected_objects)
-    active = bpy.context.view_layer.objects.active
-    try:
-        for value in previous:
-            value.select_set(False)
-        for value in objects:
-            if value.hide_get() or value.hide_viewport:
-                raise ValueError("Requested object is hidden")
-            value.select_set(True)
-        bpy.context.view_layer.objects.active = objects[0]
-        yield
-    finally:
-        if bpy.context.mode != "OBJECT":
-            bpy.ops.object.mode_set(mode="OBJECT")
-        for value in bpy.context.selected_objects:
-            value.select_set(False)
-        for value in previous:
-            try:
-                value.select_set(True)
-            except ReferenceError:
-                continue
-        if active is not None:
-            try:
-                bpy.context.view_layer.objects.active = active
-            except ReferenceError:
-                pass
-
-
-@contextmanager
-def output_file(path, extensions):
-    target = destination(_workspace, path, extensions)
-    # Reserve exclusively before asking Blender to write; never clobber an existing asset.
-    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    os.close(fd)
-    try:
-        yield target
-        if not target.is_file() or target.stat().st_size == 0:
-            raise RuntimeError("Blender did not produce an output file")
-    except Exception:
-        target.unlink(missing_ok=True)
-        raise
 
 
 def check_import_name(name):
@@ -251,13 +127,11 @@ def validate_imported(objects, previous, animations_allowed=True, shape_keys_all
     if set(bpy.data.scenes) != previous["scenes"]:
         raise RuntimeError("Import unexpectedly changed the scene set")
     armatures = [item for item in objects if item.type == "ARMATURE"]
-    if len(armatures) > 16:
-        raise RuntimeError("Imported armatures exceed the import budget")
+    check_imported_armatures(len(armatures))
     bones = sum(len(item.data.bones) for item in armatures)
     if any(not item.data.bones for item in armatures):
         raise RuntimeError("Imported armatures need at least one bone")
-    if bones > 1024 or any(len(item.data.bones) > 512 for item in armatures):
-        raise RuntimeError("Imported bones exceed the import budget")
+    check_imported_bones(bones, [len(item.data.bones) for item in armatures])
     meshes = [item for item in objects if item.type == "MESH"]
     if not shape_keys_allowed and any(item.data.shape_keys is not None for item in meshes):
         raise RuntimeError("Shape keys need a separate import workflow")
@@ -269,11 +143,11 @@ def validate_imported(objects, previous, animations_allowed=True, shape_keys_all
             continue
         if len(modifiers) != 1 or modifiers[0].object not in armatures:
             raise RuntimeError("Imported skins need one armature modifier on an imported rig")
-        if not item.vertex_groups or len(item.vertex_groups) > 512:
+        if not item.vertex_groups:
             raise RuntimeError("Imported skins exceed the vertex-group budget")
+        check_imported_vertex_groups(len(item.vertex_groups))
         skinned.append(item)
-    if len(skinned) > 64:
-        raise RuntimeError("Imported skinned meshes exceed the import budget")
+    check_imported_skinned_meshes(len(skinned))
     vertices = sum(len(item.data.vertices) for item in meshes)
     triangles = sum(len(poly.vertices) - 2 for item in meshes for poly in item.data.polygons)
     if (len(objects) > 1000 or not 0 < vertices <= MAX_GEOMETRY
@@ -286,8 +160,7 @@ def validate_imported(objects, previous, animations_allowed=True, shape_keys_all
     actions = sorted(set(bpy.data.actions) - previous["actions"], key=lambda item: item.name)
     if not animations_allowed and actions:
         raise RuntimeError("Animation clips need the animated import workflow")
-    if len(actions) > 32:
-        raise RuntimeError("Imported actions exceed the import budget")
+    check_imported_actions(len(actions))
     for action in actions:
         start, end = action.frame_range
         if not math.isfinite(start) or not math.isfinite(end) or end < start:
@@ -338,15 +211,16 @@ def install_collection(name, objects, scene):
 
 def _import_asset(loader, inspector, path, name, suffix, maximum, *,
                   animations_allowed, shape_keys_allowed, require_workspace=False,
-                  temp_root=None, cleanup=None):
+                  temp_root=None, cleanup=None, expected_sha256=None):
     check_import_name(name)
     report = inspector(_workspace, path)
+    verify_expected_sha256(expected_sha256, report["sha256"])
     with Path(report["path"]).open("rb") as stream:
         payload = stream.read(maximum + 1)
     if hashlib.sha256(payload).hexdigest() != report["sha256"]:
         raise RuntimeError(f"{suffix.upper()} changed during preflight; inspect the source before retrying")
     pools = ["objects", "collections", "meshes", "materials", "images", "node_groups",
-             "curves", "cameras", "lights", "armatures", "actions", "scenes"]
+             "curves", "cameras", "lights", "armatures", "actions", "scenes", "cache_files"]
     previous = {key: set(getattr(bpy.data, key)) for key in pools}
     selection = list(bpy.context.selected_objects)
     active = bpy.context.view_layer.objects.active
@@ -392,15 +266,13 @@ def _import_asset(loader, inspector, path, name, suffix, maximum, *,
                 count = len(blocks) - 1
                 if count <= 0:
                     continue
-                if count > 64:
-                    raise RuntimeError("Imported shape keys exceed the import budget")
+                check_imported_shape_keys(count)
                 names = [block.name for block in blocks[1:]]
                 if len(set(names)) != len(names) or any(
                         len(block.encode()) > 63 for block in names):
                     raise RuntimeError("Imported shape keys have invalid names")
                 morph_targets += count
-                if morph_targets > 256:
-                    raise RuntimeError("Imported morph targets exceed the import budget")
+                check_imported_morph_targets(morph_targets)
                 shape_key_meshes.append({"name": item.name, "shape_keys": count,
                                          "names": names})
             result["shape_key_meshes"] = shape_key_meshes
@@ -427,14 +299,17 @@ def _import_asset(loader, inspector, path, name, suffix, maximum, *,
                         "name": action.name, "mesh": item.name, "binding": binding,
                         "frame_range": list(action.frame_range),
                         "slot": slot.identifier if slot else None})
-                    if len(shape_key_animations) > 32:
-                        raise RuntimeError("Imported shape-key actions exceed the import budget")
+                    check_imported_shape_key_actions(len(shape_key_animations))
             result["shape_key_animations"] = shape_key_animations
         return result
     except Exception:
         for key in pools:
             pool = getattr(bpy.data, key)
-            for item in set(pool) - previous[key]:
+            added = set(pool) - previous[key]
+            if not hasattr(pool, "remove"):
+                bpy.data.batch_remove(added)
+                continue
+            for item in added:
                 pool.remove(item, do_unlink=True)
         raise
     finally:
@@ -453,10 +328,11 @@ def _load_glb(path):
         raise RuntimeError("Blender did not finish importing the GLB")
 
 
-def import_glb(path, name):
+def import_glb(path, name, expected_sha256=None):
     return _import_asset(
-        _load_glb, inspect_glb, path, name, ".glb", MAX_BYTES,
-        animations_allowed=True, shape_keys_allowed=True, temp_root=_workspace)
+        _load_glb, inspect_glb, path, name, ".glb", max_bytes(),
+        animations_allowed=True, shape_keys_allowed=True, temp_root=_workspace,
+        expected_sha256=expected_sha256)
 
 
 def _load_fbx(path):
@@ -478,7 +354,7 @@ def _load_fbx(path):
 
 def import_fbx(path, name):
     return _import_asset(
-        _load_fbx, inspect_fbx, path, name, ".fbx", MAX_FBX_BYTES,
+        _load_fbx, inspect_fbx, path, name, ".fbx", max_bytes(),
         animations_allowed=True, shape_keys_allowed=True)
 
 
@@ -492,7 +368,7 @@ def _load_obj(path):
 
 def import_obj(path, name):
     return _import_asset(
-        _load_obj, inspect_obj, path, name, ".obj", MAX_BYTES,
+        _load_obj, inspect_obj, path, name, ".obj", max_bytes(),
         animations_allowed=False, shape_keys_allowed=False)
 
 
@@ -518,9 +394,60 @@ def _usd_cleanup(previous, collection):
 
 def import_usd(path, name):
     return _import_asset(
-        _load_usd, inspect_usd, path, name, Path(path).suffix.lower(), MAX_BYTES,
+        _load_usd, inspect_usd, path, name, Path(path).suffix.lower(), max_bytes(),
         animations_allowed=False, shape_keys_allowed=False,
         require_workspace=True, cleanup=_usd_cleanup)
+
+
+def _load_stl(path):
+    if "FINISHED" not in bpy.ops.wm.stl_import(
+        filepath=str(path), forward_axis="Y", up_axis="Z", global_scale=1.0,
+        use_scene_unit=False, use_mesh_validate=True):
+        raise RuntimeError("Blender did not finish importing the STL")
+
+
+def _load_ply(path):
+    if "FINISHED" not in bpy.ops.wm.ply_import(
+        filepath=str(path), forward_axis="Y", up_axis="Z", global_scale=1.0,
+        use_scene_unit=False, merge_verts=False, import_colors="SRGB"):
+        raise RuntimeError("Blender did not finish importing the PLY")
+
+
+def _load_abc(path):
+    if "FINISHED" not in bpy.ops.wm.alembic_import(
+        filepath=str(path), scale=1.0, set_frame_range=False, validate_meshes=True,
+        always_add_cache_reader=False, is_sequence=False, as_background_job=False):
+        raise RuntimeError("Blender did not finish importing the Alembic file")
+
+
+def _abc_cleanup(previous, collection):
+    # Static import of the current frame; cache readers would point at the temporary copy.
+    for item in collection.all_objects:
+        world = item.matrix_world.copy()
+        for modifier in [m for m in item.modifiers if m.type == "MESH_SEQUENCE_CACHE"]:
+            item.modifiers.remove(modifier)
+        for constraint in [c for c in item.constraints if c.type == "TRANSFORM_CACHE"]:
+            item.constraints.remove(constraint)
+        item.matrix_world = world
+    bpy.data.batch_remove(set(bpy.data.cache_files) - previous["cache_files"])
+
+
+def import_stl(path, name):
+    return _import_asset(
+        _load_stl, inspect_stl, path, name, ".stl", max_bytes(),
+        animations_allowed=False, shape_keys_allowed=False)
+
+
+def import_ply(path, name):
+    return _import_asset(
+        _load_ply, inspect_ply, path, name, ".ply", max_bytes(),
+        animations_allowed=False, shape_keys_allowed=False)
+
+
+def import_abc(path, name):
+    return _import_asset(
+        _load_abc, inspect_abc, path, name, ".abc", max_bytes(),
+        animations_allowed=False, shape_keys_allowed=False, cleanup=_abc_cleanup)
 
 
 def dispatch(operation, p):
@@ -539,23 +466,21 @@ def dispatch(operation, p):
         return _dispatch(operation, params)
     params = dict(p)
     with _lease.edit(params.pop("lease_id", None), project_identity):
-        return _dispatch(operation, params)
-
-
-def new_name(name):
-    if (
-        not isinstance(name, str)
-        or not name.strip()
-        or len(name) > 63
-        or name in bpy.data.objects
-    ):
-        raise ValueError("Object name must be unique, nonempty, and at most 63 characters")
-    if bpy.context.mode != "OBJECT":
-        raise ValueError("Switch Blender to Object Mode before creating geometry")
-    return name
+        try:
+            result = _dispatch(operation, params)
+        except PreflightRejected:
+            raise
+        except Exception:
+            _loaded_source.mark_changed()
+            raise
+        if operation not in SOURCE_PRESERVING:
+            _loaded_source.mark_changed()
+        return result
 
 
 def scene_info(p):
+    from .preview_settings import snapshot
+
     limit, offset = p.get("limit", 200), p.get("offset", 0)
     if type(limit) is not int or not 1 <= limit <= 1000:
         raise ValueError("limit must be an integer from 1 to 1000")
@@ -572,6 +497,7 @@ def scene_info(p):
                          key=lambda item: item[0].name)
     return {
         "version": bpy.app.version_string,
+        "render_settings": snapshot(bpy.context.scene),
         "bridge": dict(_LOADED_BRIDGE),
         "source_state": _loaded_source.inspect(bpy.data.filepath, bpy.data.is_dirty),
         "file": bpy.data.filepath,
@@ -596,14 +522,26 @@ def create_primitive(p):
         "cylinder": bpy.ops.mesh.primitive_cylinder_add,
         "cone": bpy.ops.mesh.primitive_cone_add,
         "plane": bpy.ops.mesh.primitive_plane_add,
+        "torus": bpy.ops.mesh.primitive_torus_add,
+        "icosphere": bpy.ops.mesh.primitive_ico_sphere_add,
+        "grid": bpy.ops.mesh.primitive_grid_add,
+        "bezier_curve": bpy.ops.curve.primitive_bezier_curve_add,
+        "text": bpy.ops.object.text_add,
     }
     if p.get("kind") not in constructors:
         raise ValueError("Unknown primitive")
+    body = p.get("body")
+    if (p["kind"] == "text") != (body is not None):
+        raise ValueError("body is required for text primitives and refused otherwise")
+    if body is not None and (not isinstance(body, str) or not 1 <= len(body) <= 1024):
+        raise ValueError("body must be 1 to 1024 characters")
     location = vector(p.get("location") or [0, 0, 0])
     constructors[p["kind"]](location=location)
     value = bpy.context.object
     value.name = name
     value.data.name = name
+    if body is not None:
+        value.data.body = body
     root = bpy.context.scene.collection
     if root not in value.users_collection:
         root.objects.link(value)
@@ -688,7 +626,31 @@ def add_modifier(p):
     if len(value.modifiers) >= MAX_MODIFIERS:
         raise ValueError(f"Modifier stack is limited to {MAX_MODIFIERS}; apply or remove some")
     amount = vector([p["amount"]], 1)[0]
-    if p["kind"] == "bevel" and 0 < amount <= 100:
+    from .modifier_settings import AMOUNTS
+
+    kinds = {"weld": "WELD", "displace": "DISPLACE", "shrinkwrap": "SHRINKWRAP",
+             "weighted_normal": "WEIGHTED_NORMAL", "data_transfer": "DATA_TRANSFER"}
+    native = kinds.get(p["kind"])
+    source = None
+    if (p.get("operand") is not None) != (native in ("SHRINKWRAP", "DATA_TRANSFER")):
+        raise ValueError("operand is required for shrinkwrap and data_transfer and refused otherwise")
+    if p.get("operand") is not None:
+        source = obj(p["operand"], mesh=True)
+        if source == value:
+            raise ValueError("Modifier source must be another mesh")
+    if native is not None and AMOUNTS[native][1](amount):
+        modifier = value.modifiers.new(native.replace("_", " ").title(), native)
+        setattr(modifier, AMOUNTS[native][0], int(amount) if native == "WEIGHTED_NORMAL" else amount)
+        if native == "SHRINKWRAP":
+            modifier.target = source
+        elif native == "DATA_TRANSFER":
+            modifier.object = source
+            modifier.use_loop_data = True
+            modifier.data_types_loops = {"CUSTOM_NORMAL"}
+            modifier.loop_mapping = "POLYINTERP_NEAREST"
+        elif native == "WEIGHTED_NORMAL":
+            modifier.keep_sharp = True
+    elif p["kind"] == "bevel" and 0 < amount <= 100:
         depsgraph = bpy.context.evaluated_depsgraph_get()
         evaluated = value.evaluated_get(depsgraph).data
         segments = 3
@@ -737,6 +699,7 @@ def add_modifier(p):
 
 # Float32 UVs land within 1e-4 px of a margin packed exactly at it; pack a thousandth wider.
 PACK_HEADROOM = 1.001
+UV_WELD = 1e-6  # UV units: sixteen float32 steps near 1, a sixtieth of a pixel at 16384.
 
 
 def folded_faces(mesh, layer):
@@ -790,7 +753,10 @@ def planar_islands(mesh, layer, indices):
 
 
 def unwrap(p):
-    from .blender_geometry import PACK, integer
+    import numpy as np
+
+    from .blender_geometry import PACK, texture_size, uv_triangles
+    from .uv_layout import validate_packed
 
     value = editable_mesh(p["name"])
     angle = number(p.get("angle_limit_degrees", 66), 1, 89, "angle_limit_degrees")
@@ -798,7 +764,8 @@ def unwrap(p):
     if p.get("island_margin") is not None:
         margin = number(p["island_margin"], 0, 0.5, "island_margin")
     else:
-        resolution = integer(p, "texture_resolution", 1024, 1, 4096)
+        # The shorter side keeps at least margin_px on both axes.
+        resolution = min(texture_size(p.get("texture_resolution", 1024)))
         margin = number(p.get("margin_px", 4), 0, 64, "margin_px") / resolution
         if margin >= 0.25:
             raise ValueError("margin_px is too large for texture_resolution")
@@ -810,12 +777,40 @@ def unwrap(p):
     if bpy.context.mode != "OBJECT":
         raise ValueError("Switch Blender to Object Mode before this operation")
     layers = value.data.uv_layers
-    created = None
-    previous = layers.active
+    previous = layers.active.name if layers.active else None
+    flags = {layer.name: (layer.active_render, layer.active_clone) for layer in layers}
+    target = layers.get(name) if name is not None else layers.active
+    saved = {}
+    layer_selection = {}
+    if target is not None:
+        for key in ('uv', 'pin_uv'):
+            saved[key] = np.empty(len(target.data) * (2 if key == 'uv' else 1),
+                                  np.float32 if key == 'uv' else np.bool_)
+            target.data.foreach_get(key, saved[key])
+        # Older Blender versions store UV selection per layer; 5.x uses shared mesh attributes.
+        for key in ('vertex_selection', 'edge_selection'):
+            if hasattr(target, key):
+                rows = getattr(target, key)
+                layer_selection[key] = np.empty(len(rows), np.bool_)
+                rows.foreach_get('value', layer_selection[key])
+    uv_selection = {}
+    for key in ('.uv_select_vert', '.uv_select_edge', '.uv_select_face'):
+        attr = value.data.attributes.get(key)
+        if attr is None:
+            uv_selection[key] = None
+        else:
+            data = np.empty(len(attr.data), np.bool_)
+            attr.data.foreach_get('value', data)
+            uv_selection[key] = (attr.data_type, attr.domain, data)
+    selection = {}
+    for key in ('vertices', 'edges', 'polygons'):
+        selection[key] = np.empty(len(getattr(value.data, key)), np.bool_)
+        getattr(value.data, key).foreach_get('select', selection[key])
+    target_name = target.name if target else None
     if name is not None and layers.get(name) is None:
         if len(layers) >= 8:
             raise ValueError("Mesh already has the maximum of 8 UV layers")
-        created = layers.new(name=name)
+        layers.new(name=name)
     try:
         if name is not None:
             layers.active = layers[name]
@@ -829,10 +824,19 @@ def unwrap(p):
         def pack():
             bpy.ops.mesh.select_all(action="SELECT")
             bpy.ops.uv.select_all(action="SELECT")
+            # Faces projected again fill the tile on their own scale; packing keeps relative sizes.
+            if "FINISHED" not in bpy.ops.uv.average_islands_scale():
+                raise RuntimeError("UV island scaling did not finish")
             if "FINISHED" not in bpy.ops.uv.pack_islands(
                 margin=margin * PACK_HEADROOM, scale=True, **PACK
             ):
                 raise RuntimeError("UV island packing did not finish")
+            # Island scaling can leave one vertex's corners a float32 step apart inside an island,
+            # so faces that only touch there overlap by a sliver; join them again.
+            if "FINISHED" not in bpy.ops.uv.remove_doubles(
+                threshold=UV_WELD, use_unselected=False, use_shared_vertex=True
+            ):
+                raise RuntimeError("UV corner welding did not finish")
 
         with selected([value]):
             bpy.ops.object.mode_set(mode="EDIT")
@@ -850,70 +854,42 @@ def unwrap(p):
             if folded:
                 planar_islands(value.data, layers.active.name, folded)
                 pack()
+        # Operators can return FINISHED even when an infeasible fractional margin collapses islands.
+        layers = value.data.uv_layers
+        validate_packed(uv_triangles(value.data, layers.active), margin)
     except Exception:
-        if created is not None:
-            layers.remove(layers[name])
-            if previous is not None:
-                layers.active = previous
+        # Edit Mode reallocates layers; restore the original data and flags by name.
+        layers = value.data.uv_layers
+        for layer in list(layers):
+            if layer.name not in flags:
+                layers.remove(layer)
+        if target_name is not None:
+            for key, data in saved.items():
+                layers[target_name].data.foreach_set(key, data)
+            for key, data in layer_selection.items():
+                getattr(layers[target_name], key).foreach_set('value', data)
+        for key, state in uv_selection.items():
+            attr = value.data.attributes.get(key)
+            if state is None:
+                if attr is not None:
+                    value.data.attributes.remove(attr)
+            else:
+                kind, domain, data = state
+                if attr is None:
+                    attr = value.data.attributes.new(key, kind, domain)
+                attr.data.foreach_set('value', data)
+        for label, (render, clone) in flags.items():
+            layers[label].active_render = render
+            layers[label].active_clone = clone
+        if previous is not None:
+            layers.active = layers[previous]
+        for key, data in selection.items():
+            getattr(value.data, key).foreach_set('select', data)
+        value.data.update()
         raise
     return {**info(value), "uv_layer": layers.active.name, "margin_uv": margin}
 
 
-def with_empties(objects):
-    """Empty ancestors for hierarchy plus empty descendants such as sockets."""
-    scene = bpy.context.scene.objects
-    selection = list(objects)
-    for value in objects:
-        parent = value.parent
-        while parent is not None:
-            if parent.type == "EMPTY" and parent not in selection and parent.name in scene:
-                selection.append(parent)
-            parent = parent.parent
-    stack = [child for value in objects for child in value.children]
-    while stack:
-        child = stack.pop()
-        if child.type == "EMPTY" and child not in selection and child.name in scene:
-            selection.append(child)
-            stack.extend(child.children)
-    return selection
-
-
-def export_mesh(p):
-    if not isinstance(p["names"], list) or not p["names"] or len(p["names"]) > 1000:
-        raise ValueError("Provide between 1 and 1000 mesh names")
-    objects = [obj(n, mesh=True) for n in p["names"]]
-    preserve = p.get("preserve_instances", False)
-    empties = p.get("include_empties", False)
-    if type(preserve) is not bool or type(empties) is not bool:
-        raise ValueError("preserve_instances and include_empties must be booleans")
-    if preserve and Path(p["path"]).suffix.lower() != ".fbx":
-        raise ValueError("preserve_instances applies to static FBX exports")
-    selection = with_empties(objects) if empties else list(objects)
-    with output_file(p["path"], {".fbx", ".glb"}) as path, selected(selection):
-        if path.suffix.lower() == ".fbx":
-            from .export_instances import instance_meshes
-
-            with instance_meshes(objects) if preserve else nullcontext():
-                result = bpy.ops.export_scene.fbx(
-                    filepath=str(path),
-                    use_selection=True,
-                    object_types={"MESH", "EMPTY"} if empties else {"MESH"},
-                    mesh_smooth_type="FACE",
-                    use_tspace=True,
-                    add_leaf_bones=False,
-                    bake_anim=False,
-                    global_scale=1,
-                    path_mode="STRIP",
-                    **AXIS_PRESETS["unity"],
-                )
-        else:
-            result = bpy.ops.export_scene.gltf(
-                filepath=str(path), export_format="GLB", use_selection=True,
-                export_apply=True, export_morph=True, export_morph_animation=False)
-        if "FINISHED" not in result:
-            raise RuntimeError("Mesh export did not finish")
-    return {"path": str(path), "objects": p["names"], "bytes": path.stat().st_size,
-            "preserve_instances": preserve, "include_empties": empties}
 
 
 def save_project(p):
@@ -946,7 +922,7 @@ def runtime(operation, p):
         "file": bpy.data.filepath,
         "workspace": str(_workspace),
         "object_count": len(bpy.context.scene.objects),
-        "dirty": bpy.data.is_dirty,
+        "dirty": _loaded_source.inspect(bpy.data.filepath, bpy.data.is_dirty)['dirty'],
         "background": bpy.app.background,
     }
 
@@ -961,6 +937,50 @@ def shade(p):
 
 
 def _dispatch(operation, p):
+    if operation == 'inspect_face_region':
+        from .blender_face_regions import inspect
+
+        return inspect(p)
+    if operation == 'assign_face_material':
+        from .blender_face_materials import assign
+
+        return assign(p)
+    if operation == 'delete_objects':
+        from .blender_object_delete import delete
+
+        return delete(p)
+    if operation == 'pick_scene_surface':
+        from .blender_scene_pick import inspect
+
+        return inspect(p)
+    if operation == 'inspect_scene_spatial':
+        from .blender_spatial import inspect
+
+        return inspect(p)
+    if operation == 'pick_mesh_surface':
+        from .blender_surface_pick import inspect
+
+        return inspect(p)
+    if operation in {'inspect_mesh_vertices', 'move_vertices'}:
+        from .blender_vertices import inspect, move
+
+        return (inspect if operation == 'inspect_mesh_vertices' else move)(p)
+    if operation in {'inspect_mesh_edges', 'set_seams'}:
+        from .blender_mesh_seams import inspect_edges, set_seams
+
+        return (inspect_edges if operation == 'inspect_mesh_edges' else set_seams)(p)
+    if operation == 'unwrap_faces':
+        from .blender_uv_regions import unwrap_faces
+
+        return unwrap_faces(p)
+    if operation in {'inspect_mesh_faces', 'extrude_faces'}:
+        from .blender_mesh_regions import extrude_faces, inspect_faces
+
+        return (inspect_faces if operation == 'inspect_mesh_faces' else extrude_faces)(p)
+    if operation == 'open_project':
+        from .blender_project import open_project
+
+        return open_project(p, _workspace, _loaded_source, project_identity)
     if operation=='make_material_unique':
         from .blender_material_variants import make_unique as copy_material
 
@@ -969,6 +989,22 @@ def _dispatch(operation, p):
         from .blender_uv_edit import transform as transform_uv
 
         return transform_uv(p, editable_mesh, info)
+    if operation == 'edit_material_links':
+        from .blender_shader_links import edit_links
+
+        return edit_links(p)
+    if operation == 'set_shader_ramp':
+        from .blender_shader_ramps import set_ramp
+
+        return set_ramp(p)
+    if operation == 'set_shader_node':
+        from .blender_shader_controls import set_controls
+
+        return set_controls(p)
+    if operation in {'inspect_shader_node_types','create_shader_node'}:
+        from .blender_shader_nodes import create, inspect_types
+
+        return {'inspect_shader_node_types':inspect_types,'create_shader_node':create}[operation](p)
     if operation in {'inspect_material_nodes', 'set_material_inputs', 'set_material_image'}:
         from .blender_shader_inputs import inspect, set_image, set_inputs
 
@@ -1000,6 +1036,10 @@ def _dispatch(operation, p):
         from .blender_asset_library import append, inspect
 
         return (inspect if operation == 'inspect_asset_library' else append)(p, _workspace)
+    if operation == 'attach_geometry_nodes':
+        from .blender_node_inputs import attach
+
+        return attach(p)
     if operation in {'inspect_geometry_nodes', 'set_geometry_inputs', 'snapshot_geometry'}:
         from .blender_node_inputs import inspect, set_inputs, snapshot
 
@@ -1019,18 +1059,13 @@ def _dispatch(operation, p):
         from .blender_rig import inspect
 
         return {**inspect(p, obj), "project_id": project_identity()}
-    if operation in {'add_constraint', 'remove_constraint', 'assign_weights'}:
-        from .blender_rig_controls import HANDLERS
-
-        return HANDLERS[operation](p)
-    if operation == 'transfer_skin_weights':
-        from .blender_skin_transfer import transfer
-
-        return transfer(p)
-    if operation == 'bake_rig':
-        from .blender_rig_bake import bake
-
-        return bake(p)
+    if operation in RIG_EDIT:
+        module_name, attribute = RIG_EDIT[operation]
+        module = importlib.import_module(f'.{module_name}', __package__)
+        target = getattr(module, attribute)
+        if attribute == 'HANDLERS':
+            return target[operation](p)
+        return target(p)
     if operation == "export_instances":
         operation, p = "export_mesh", {**p, "preserve_instances": True}
     if operation == 'inspect_udim_coverage':
@@ -1057,21 +1092,29 @@ def _dispatch(operation, p):
                     'instance': p['instance']}
         return assign(p, _workspace, obj)
     if operation == "import_mesh":
-        return import_glb(p["path"], p["name"])
+        return import_glb(p["path"], p["name"], p.get("expected_sha256"))
     if operation == "import_fbx":
         return import_fbx(p["path"], p["name"])
     if operation == "import_obj":
         return import_obj(p["path"], p["name"])
     if operation == "import_usd":
         return import_usd(p["path"], p["name"])
+    if operation in {"import_stl", "import_ply", "import_abc"}:
+        return {"import_stl": import_stl, "import_ply": import_ply,
+                "import_abc": import_abc}[operation](p["path"], p["name"])
+    if operation == "import_vdb":
+        from .blender_domains import import_vdb
+
+        return import_vdb(p["path"], p["name"], _workspace)
+    if operation in {"create_geometry_group", "add_geometry_node", "link_geometry_node",
+                     "sculpt_stroke", "rigid_body", "particle_system", "hair_curves",
+                     "volume_to_mesh"}:
+        from .blender_domains import HANDLERS
+
+        return HANDLERS[operation](p)
     if operation in {"shape_key_add", "shape_key_value", "shape_key_remove",
                      "shape_key_keyframe"}:
         from .blender_shape_keys import HANDLERS
-
-        return HANDLERS[operation](p)
-    if operation in {"set_action", "rename_action", "delete_action", "nla_push", "nla_edit",
-                     "nla_remove"}:
-        from .blender_nla import HANDLERS
 
         return HANDLERS[operation](p)
     if operation == 'bake_shader':
@@ -1082,14 +1125,6 @@ def _dispatch(operation, p):
         from .blender_bake import bake
 
         return bake(p)
-    if operation == "retarget_rig":
-        from .blender_retarget import retarget
-
-        return retarget(p)
-    if operation == 'lock_rig_contacts':
-        from .blender_foot_locks import lock_contacts
-
-        return lock_contacts(p)
     if operation == "review_sheet":
         from .blender_review import review
 
@@ -1108,14 +1143,6 @@ def _dispatch(operation, p):
         from .blender_export import export_asset
 
         return export_asset(p)
-    if operation in ANIMATION:
-        from .blender_animation import HANDLERS
-
-        return HANDLERS[operation](p)
-    if operation in RIG:
-        from .blender_rigging import HANDLERS
-
-        return HANDLERS[operation](p)
     if operation in COMPOSE:
         from .blender_compose import HANDLERS
 
@@ -1130,8 +1157,17 @@ def _dispatch(operation, p):
         return HANDLERS[operation](p)
     if operation in {"runtime_status", "runtime_restart"}:
         return runtime(operation, p)
+    if operation in ('update_modifier','remove_modifier'):
+        from .blender_modifiers import edit
+
+        return edit({**p,'action':'remove' if operation=='remove_modifier' else 'update'},obj,info)
     if operation == "object_info":
-        return info(obj(p["name"]))
+        return info(obj(p["name"]),modifier_schema=True)
+    if operation == "export_mesh":
+        # Load export dependencies only for export requests.
+        from .blender_export import export_mesh
+
+        return export_mesh(p)
     handlers = {
         "scene_info": scene_info,
         "create_mesh": create_mesh,
@@ -1141,7 +1177,6 @@ def _dispatch(operation, p):
         "add_modifier": add_modifier,
         "shade_mesh": shade,
         "unwrap_mesh": unwrap,
-        "export_mesh": export_mesh,
         "save_project": save_project,
         "render_preview": preview,
     }
@@ -1151,6 +1186,9 @@ def _dispatch(operation, p):
 
 
 def preview(p):
+    from .preview_settings import configured, validate
+
+    settings = validate(p.get('settings'))
     resolution = p.get("resolution", 512)
     if type(resolution) is not int or not 64 <= resolution <= 2048:
         raise ValueError("Resolution must be between 64 and 2048")
@@ -1202,6 +1240,8 @@ def preview(p):
         render.resolution_y,
         render.resolution_percentage,
         render.image_settings.file_format,
+        render.image_settings.color_mode,
+        render.image_settings.color_depth,
         scene.display.shading.light,
         scene.display.shading.color_type,
     )
@@ -1221,7 +1261,14 @@ def preview(p):
             render.engine = "BLENDER_WORKBENCH"
         render.resolution_x = render.resolution_y = resolution
         render.resolution_percentage = 100
+        if not orthographic:
+            distance, camera_data.clip_start, camera_data.clip_end = fit_perspective(
+                camera_data, render, radius, meshes)
+            camera.location = center + direction.normalized() * distance
         render.image_settings.file_format = "PNG"
+        if settings is not None:
+            render.image_settings.color_mode = 'RGBA'
+            render.image_settings.color_depth = settings['bit_depth']
         scene.display.shading.light = "STUDIO"
         scene.display.shading.color_type = color_mode.upper()
         if renderer == "eevee":
@@ -1230,7 +1277,7 @@ def preview(p):
             lighting = studio(scene, center, radius, min(point.z for point in points))
         else:
             lighting = nullcontext()
-        with lighting, output_file(p["path"], {".png"}) as path:
+        with configured(scene, settings), lighting, output_file(p["path"], {".png"}) as path:
             render.filepath = str(path)
             if "FINISHED" not in bpy.ops.render.render(write_still=True):
                 raise RuntimeError("Preview render did not finish")
@@ -1246,6 +1293,8 @@ def preview(p):
             render.resolution_y,
             render.resolution_percentage,
             render.image_settings.file_format,
+            render.image_settings.color_mode,
+            render.image_settings.color_depth,
             scene.display.shading.light,
             scene.display.shading.color_type,
         ) = original
@@ -1435,11 +1484,13 @@ def register():
             raise RuntimeError(
                 "Another Blender bridge owns this connection; choose CAVI_BLENDER_CONNECTION explicitly"
             )
-    _workspace = environment_path(
-        "CAVI_BLENDER_WORKSPACE", Path.home() / "Documents/CaviBlender"
+    _workspace = core_workspace.root(
+        "CAVI_BLENDER_WORKSPACE", default=Path.home() / "Documents/CaviBlender"
     )
+    set_workspace(_workspace)
     _workspace.mkdir(parents=True, exist_ok=True)
     _workspace = _workspace.resolve()
+    set_workspace(_workspace)
     replace_server()
     if project_loaded not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(project_loaded)
@@ -1448,6 +1499,11 @@ def register():
     if _loaded_source.source is None:
         _loaded_source.capture(bpy.data.filepath)
     bpy.app.timers.register(pump, persistent=True)
+
+
+def serving_workspace():
+    """The bridge workspace while the listener runs, else None."""
+    return _workspace if _server is not None else None
 
 
 def unregister():
@@ -1468,3 +1524,13 @@ def unregister():
                 _connection.unlink()
         except (ValueError, OSError):
             pass
+
+
+class _BridgeModule(type(sys.modules[__name__])):
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        if name == "_workspace":
+            set_workspace(value)
+
+
+sys.modules[__name__].__class__ = _BridgeModule

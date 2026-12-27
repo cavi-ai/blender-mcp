@@ -1,14 +1,13 @@
 """Export current evaluated collection-instance mesh surfaces without editing source data."""
 
-import shutil
 from contextlib import contextmanager, nullcontext
 
 import bpy
 from mathutils import Matrix
 
-from .blender_bridge import obj, output_file
 from .blender_export import prepared_images, preset_for, sidecars, texture_receipt, write
 from .blender_geometry import triangle_count
+from .blender_lookup import obj, output_file
 
 
 @contextmanager
@@ -90,17 +89,15 @@ def export(params):
         raise ValueError('textures must be boolean')
     if textures and suffix != '.fbx':
         raise ValueError('Texture sidecars apply to FBX; GLB embeds its supported images')
+    triangulate = params.get('triangulate', False)
+    if type(triangulate) is not bool or (triangulate and suffix != '.fbx'):
+        raise ValueError('triangulate must be boolean and applies only to FBX exports')
     with output_file(path_text, {'.glb', '.fbx'}) as path, evaluated_meshes(params['names']) as (objects, report):
-        directory = sidecars(path) if textures else None
-        try:
+        with sidecars(path) if textures else nullcontext() as directory:
             with prepared_images(objects, directory) if textures else nullcontext():
                 uv_result=write(path, objects, objects, preset, False, False, textures=textures,
-                                uv_layer=params.get('uv_layer'))
+                                uv_layer=params.get('uv_layer'), triangulate=triangulate)
             files = texture_receipt(directory) if directory else []
-        except Exception:
-            if directory:
-                shutil.rmtree(directory, ignore_errors=True)
-            raise
         return {**report,**uv_result, 'path': str(path), 'bytes': path.stat().st_size,
                 'roots': params['names'], 'textures': files,
                 'scope': 'evaluated_static_assembly_current_frame',

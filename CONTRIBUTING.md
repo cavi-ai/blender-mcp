@@ -2,7 +2,7 @@
 
 ## Setup
 
-Install Python 3.15 or newer, `uv`, Node.js 22 or newer, and Blender 5.2.3 LTS
+Install Python 3.15 or newer, `uv`, Node.js 26 or newer, and Blender 5.3.0
 for native checks. Then:
 
 ```bash
@@ -13,12 +13,13 @@ uv run --locked ruff check .
 npm run eval:protocol
 ```
 
-The unit suite does not need Blender. Native checks under `tests/blender_*.py`
-run against a disposable factory scene and an empty workspace:
+The unit suite does not need Blender. `tests/run_native.py` runs every native
+check: `tests/blender_*.py` inside a disposable factory scene and
+`tests/native_*_mcp.py` through the MCP server. Name scripts to run only those:
 
 ```bash
-blender --background --factory-startup --python-exit-code 1 \
-  --python tests/blender_smoke.py -- /path/to/empty/workspace
+uv run --locked python tests/run_native.py
+uv run --locked python tests/run_native.py blender_smoke.py
 ```
 
 ## Where changes go

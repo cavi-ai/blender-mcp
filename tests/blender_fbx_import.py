@@ -204,13 +204,12 @@ try:
     shaped.shape_key_add(name="Basis")
     shaped.shape_key_add(name="Expand")
     export_selected(root / "shape.fbx", [shaped], {"MESH"})
-    try:
-        bridge.dispatch("import_fbx", {
-            "path": "shape.fbx", "name": "ShapeFbx", "lease_id": lease})
-    except RuntimeError as exc:
-        assert "Shape keys" in str(exc), exc
-    else:
-        raise AssertionError("FBX shape keys were accepted")
+    shaped_import = bridge.dispatch("import_fbx", {
+        "path": "shape.fbx", "name": "ShapeFbx", "lease_id": lease})
+    shaped_meshes = [item for item in bpy.data.collections[shaped_import["collection"]].objects
+                     if item.type == "MESH"]
+    assert len(shaped_meshes) == 1 and shaped_meshes[0].data.shape_keys is not None, shaped_import
+    assert "Expand" in shaped_meshes[0].data.shape_keys.key_blocks, shaped_import
 
     try:
         bridge.dispatch("import_fbx", {

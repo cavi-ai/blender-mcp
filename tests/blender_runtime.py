@@ -89,7 +89,10 @@ with tempfile.TemporaryDirectory() as folder:
                 raise AssertionError("Failed connection publication was accepted")
         assert (root / "connection.json").read_bytes() == current_config
         assert cli("status", 1)["generation"] == result["generation"]
-        assert owned_dispatch("scene_info", {}) == before
+        # A failed restart changes no scene data; like any failed edit it marks the source changed.
+        after = owned_dispatch("scene_info", {})
+        assert {**after, "source_state": None} == {**before, "source_state": None}
+        assert after["source_state"]["dirty"] is True
         print(json.dumps({"native_runtime": "passed", "scene_preserved": True,
                           "pid_preserved": True, "credentials_rotated": True,
                           "publication_failure_preserves_connection": True}))

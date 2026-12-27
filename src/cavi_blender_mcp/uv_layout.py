@@ -5,12 +5,47 @@ from heapq import heappop, heappush
 
 import numpy as np
 
+from .uvmath import overlap as raster_overlap
+
 MAX_TRIANGLES = 20000
 MAX_COMPARISONS = 1000000
 COMPARISONS_PER_TRIANGLE = MAX_COMPARISONS // MAX_TRIANGLES
 AREA_EPSILON = 1e-8  # Pixel squared, also the degenerate-area threshold.
 DISTANCE_EPSILON = 1e-6  # Pixels; only used for the requested padding comparison.
 EXAMPLES = 32
+
+
+def measured_overlap(triangles, resolution):
+    """Return raster coverage and separately measured pairwise analytic area."""
+    if type(resolution) is not int or not 1 <= resolution <= 4096:
+        raise ValueError('Raster resolution must be an integer from 1 to 4096')
+    raster = raster_overlap(triangles, resolution)
+    tri = np.asarray(triangles, dtype=np.float64)
+    if tri.ndim != 3 or tri.shape[1:] != (3, 2) or not 1 <= len(tri) <= MAX_TRIANGLES:
+        return {**raster, 'exact_overlap_pairs': None, 'overlap_proven': False,
+                'pairwise_overlap_area_uv2': None}
+    report = analyze(tri, np.arange(len(tri) * 3, dtype=np.int64).reshape(len(tri), 3),
+                     (resolution, resolution), 0)
+    proven = bool(report['complete'])
+    pairs = report['overlap']['triangle_pairs'] if proven else None
+    area = report['overlap']['pairwise_area_pixels2'] / (resolution * resolution) if proven else None
+    return {**raster, 'exact_overlap_pairs': pairs, 'overlap_proven': proven,
+            'pairwise_overlap_area_uv2': area}
+
+
+
+def validate_packed(triangles, margin):
+    """Reject invalid native packing output; overlap and chart gutters need separate inspection."""
+    triangles = np.asarray(triangles, dtype=np.float64)
+    if (triangles.ndim != 3 or triangles.shape[1:] != (3, 2) or not len(triangles)
+            or not np.isfinite(triangles).all()):
+        raise ValueError('UV packing produced empty or nonfinite triangles')
+    a, b = triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
+    if np.any(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0] == 0):
+        raise ValueError('UV packing produced zero-area triangles; reduce the requested margin')
+    # UV storage is float32; this tolerance only covers its rounding at the tile border.
+    if triangles.min() < margin - 1e-6 or triangles.max() > 1 - margin + 1e-6:
+        raise ValueError('UV packing does not fit the tile with the requested border margin')
 
 
 def default_budget(triangles):
@@ -32,7 +67,10 @@ def _area(poly):
 def triangle_intersection_area(a, b):
     """Sutherland-Hodgman clipping of two triangles, independent of winding."""
     poly = list(a)
-    sign = 1 if _cross(b[1] - b[0], b[2] - b[0]) > 0 else -1
+    orientation = _cross(b[1] - b[0], b[2] - b[0])
+    if orientation == 0:
+        return 0.  # A zero-area clip triangle has no interior to intersect.
+    sign = 1 if orientation > 0 else -1
     for i in range(3):
         if not poly:
             break
@@ -66,6 +104,13 @@ def _distance(a, b):
     return math.sqrt(best)
 
 
+def uv_edge_key(first, second):
+    """Match source edge endpoints and stored UVs exactly, independent of winding."""
+    if any(not math.isfinite(coordinate) for corner in (first, second) for coordinate in corner[1:]):
+        raise ValueError('UV edge coordinates must be finite')
+    return tuple(sorted((tuple(first), tuple(second))))
+
+
 def _charts(triangles, vertices, valid):
     """Join only shared source edges whose two loop UVs agree exactly."""
     parent = list(range(len(triangles)))
@@ -81,12 +126,33 @@ def _charts(triangles, vertices, valid):
         corners = [(int(vertex), float(uv[0]), float(uv[1]))
                    for vertex, uv in zip(vertices[i], triangles[i])]
         for j in range(3):
-            edge = tuple(sorted((corners[j], corners[(j + 1) % 3])))
+            edge = uv_edge_key(corners[j], corners[(j + 1) % 3])
             if edge in edges:
                 parent[root(i)] = root(edges[edge])
             else:
                 edges[edge] = i
     return [root(i) for i in range(len(triangles))]
+
+
+def face_charts(triangles, vertices, faces):
+    """Map each source face to the smallest face index in its UV-connected chart."""
+    tri, ids = np.asarray(triangles, dtype=float), np.asarray(vertices)
+    if (tri.ndim != 3 or tri.shape[1:] != (3, 2) or not 1 <= len(tri) <= MAX_TRIANGLES
+            or ids.shape != (len(tri), 3) or ids.dtype.kind not in 'iu' or (ids < 0).any()
+            or len(faces) != len(tri) or any(type(f) is not int or f < 0 for f in faces)
+            or not np.isfinite(tri).all() or (np.abs(tri) > 1e6).any()):
+        raise ValueError('Chart inspection needs finite source UV triangles, vertex IDs and face indices')
+    labels = _charts(tri, ids, range(len(tri)))
+    smallest = {}
+    for label, face in zip(labels, faces, strict=True):
+        smallest[label] = min(smallest.get(label, face), face)
+    result = {}
+    for label, face in zip(labels, faces, strict=True):
+        chart = smallest[label]
+        if face in result and result[face] != chart:
+            raise ValueError('Source polygon triangulation has disconnected UV components')
+        result[face] = chart
+    return result
 
 
 def _candidate_pairs(lo, hi, padding):

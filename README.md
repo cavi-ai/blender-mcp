@@ -1,9 +1,18 @@
-# Blender MCP
+# Cavi Blender MCP
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+**Big ideas. Still editable.**
 
-Inspect scenes, edit meshes and export game assets from Blender through local
-MCP tools. Start with one prop and trace its materials into Painter below.
+![A mole sculpts an armored llama balancing on red roller skates](https://cavi-ai.xyz/docs-assets/blender-mcp/c51a6da1b6bb668c5a07ee1543bc5f0f9c2cebbb/media/blender-mcp-hero.png)
+
+[![PyPI version](https://img.shields.io/pypi/v/cavi-blender-mcp)](https://pypi.org/project/cavi-blender-mcp/) [![PyPI weekly downloads](https://img.shields.io/pypi/dw/cavi-blender-mcp?label=PyPI%20downloads%2Fweek)](https://pypistats.org/packages/cavi-blender-mcp) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+Give your assistant a direction, review the next pass and keep working in Blender. Cavi Blender MCP connects scene inspection, mesh and material edits, previews and export in one local workflow.
+
+Try a request with your own working scene:
+
+> Inspect this scene, refine the shape and materials, and show me a preview. Save the revision as a new Blender project so I can keep editing it.
+
+You decide what to change and judge the result; your assistant operates Blender through Cavi.
 
 ## Try one material handoff
 
@@ -26,244 +35,72 @@ only the painted roughness map changes. These are material renders, not Painter 
 
 ## Install
 
-Use [`uv`](https://docs.astral.sh/uv/) and your own Blender installation. Native
-checks target Blender 5.2.3 LTS on macOS/Linux.
+You need [uv](https://docs.astral.sh/uv/), **Python 3.15+** and **Blender** on macOS or Linux. Native checks target Blender 5.3.0.
 
-| Install channel | Python requirement | Documentation |
-| --- | --- | --- |
-| Published [PyPI package](https://pypi.org/project/cavi-blender-mcp/) | 3.11+ | Check the selected package version; the GitHub release series is separate |
-| Current source checkout | 3.15+ | This README and the [source installation guide](docs/blender-mcp/source/pages/introduction/installation.md) |
-
-Install the published package:
+To use the current source, clone this repository and install its environment:
 
 ```bash
-uv tool install cavi-blender-mcp
+git clone https://github.com/cavi-ai/blender-mcp.git
+cd blender-mcp
+uv sync --locked
 ```
 
-Start a dedicated Blender session with the bridge:
+Place a working copy of your `.blend` file in `~/Documents/CaviBlender/`, the default workspace, then start the session and check its connection:
 
 ```bash
-cavi-blender-mcp runtime start
+.venv/bin/cavi-blender-mcp runtime start --project working-copy.blend
+.venv/bin/cavi-blender-mcp runtime status
 ```
 
-It runs `blender` from `PATH`, `CAVI_BLENDER_BIN`, or on macOS
-`/Applications/Blender.app`, with `--factory-startup` so the session opens a
-separate default scene without loading or saving user preferences. The stdio MCP
-server never launches or authenticates Blender by itself.
-
-To work from a source checkout instead, clone the repository, run
-`uv sync --locked`, and start Blender with
-`blender --factory-startup --python scripts/start_bridge.py`.
-
-## Quickstart
-
-Register the installed entry point with your MCP client:
+Register the source environment's absolute `.venv/bin/cavi-blender-mcp` path as a local stdio server in your MCP client:
 
 ```json
 {
   "mcpServers": {
     "blender": {
-      "command": "cavi-blender-mcp"
+      "command": "/absolute/path/to/blender-mcp/.venv/bin/cavi-blender-mcp"
     }
   }
 }
 ```
 
-If your client does not inherit your shell's `PATH`, use the absolute path that
-`which cavi-blender-mcp` prints.
+New sessions use factory settings without changing your usual preferences. An existing connected session may be reused; startup will not replace a different connected project. To work in your own Blender instead, run `cavi-blender-mcp extension install` with Blender closed; see [Use your own Blender](docs/blender-mcp/source/pages/introduction/installation.md#use-your-own-blender). See [project startup](docs/blender-mcp/source/pages/guides/runtime-and-headless.md) and [installation](docs/blender-mcp/source/pages/introduction/installation.md) for options.
 
-Call `scene_info` first. Then inspect the session with `session_control`:
+For the published release, install `cavi-blender-mcp==0.61.0` with `uv tool install`; use the [release documentation](https://cavi-ai.xyz/docs/blender-mcp/v0.61.0/) for its supported features.
 
-```json
-{"action": "inspect"}
-```
+## Keep developing the asset
 
-Claim the returned `project_id` and pass the returned `lease_id` on mutations:
+| You want to… | Your agent can… |
+| --- | --- |
+| [Understand the scene](docs/blender-mcp/source/pages/guides/scene-inspection.md) | Inspect objects, mesh quality, materials, UVs and rigs. |
+| [Revise the shape](docs/blender-mcp/source/pages/guides/mesh-preparation.md) | Edit meshes, apply modifiers and organize parts. |
+| [Refine a procedural asset](docs/blender-mcp/source/pages/guides/procedural-assets.md) | Adjust exposed Geometry Nodes inputs while keeping the authored node graph. |
+| [Develop the surface](docs/blender-mcp/source/pages/guides/materials-and-uvs.md) | Assign PBR materials and textures, inspect UVs and bake maps. |
+| [Rig and animate](docs/blender-mcp/source/pages/guides/rigging-and-animation.md) | Build armatures or Rigify rigs, bind skins, key poses and export animated FBX or GLB. |
+| [Judge the next pass](docs/blender-mcp/source/pages/guides/previews-and-review.md) | Produce PNG previews, lit Eevee views and review sheets. |
+| [Take the work onward](docs/blender-mcp/source/pages/guides/asset-import-export.md) | Save the project or export supported GLB, FBX, OBJ, USD, STL, PLY and Alembic assets. |
 
-```json
-{
-  "action": "claim",
-  "owner": "asset-agent",
-  "expected_project": "<project_id>",
-  "ttl_seconds": 600
-}
-```
+[Local image-to-mesh generation](docs/blender-mcp/source/pages/guides/local-generation.md) is an optional route with separate model and worker setup.
 
-Make a bounded change with `object_edit`:
+## Local work, explicit ownership
 
-```json
-{
-  "action": "create_primitive",
-  "name": "Crate_01",
-  "kind": "cube",
-  "lease_id": "<lease_id>"
-}
-```
+The server and Blender bridge run on your machine. The bridge uses a private session token on loopback; Cavi provides no arbitrary Python tool, telemetry, remote inference or external asset downloads.
 
-Read-only calls do not need a lease. `break` ends a lease unused for 300 seconds.
-Release, break or expiry never saves, closes or discards a project. See the
-[ownership guide](docs/blender-mcp/source/pages/guides/session-ownership.md).
+Your agent claims edit ownership for the current project before changing it. Saves, previews and exports stay inside the configured workspace and refuse existing output paths. If an operation times out, inspect the scene before trying again: the change may already have happened.
 
-You can also let the CLI manage the session:
+The default workspace is `~/Documents/CaviBlender`. See [configuration](docs/blender-mcp/source/pages/reference/configuration.md), [project ownership](docs/blender-mcp/source/pages/guides/session-ownership.md) and the [security model](docs/blender-mcp/source/pages/security/model.md) for the relevant settings and behavior. Report security issues through [SECURITY.md](SECURITY.md).
 
-```bash
-cavi-blender-mcp runtime start
-cavi-blender-mcp runtime status
-cavi-blender-mcp runtime restart --lease-id <current-lease>
-```
+## Documentation and development
 
-## What it does
+The source setup above follows this repository. The published package installs **0.61.0**; use its [tagged documentation](https://cavi-ai.xyz/docs/blender-mcp/v0.61.0/) for that release. Check the version shown on the [documentation website](https://cavi-ai.xyz/docs/blender-mcp/) when following a guide there.
 
-- **Inspection**: scene and object metadata, mesh budgets, texel density, UV
-  stretch, material bindings, bone hierarchies and skin weights.
-- **Object editing**: primitives, custom meshes, transforms, origins, names,
-  sockets, duplicates, parents, collections and shape keys.
-- **Mesh preparation**: modifiers, UV unwrapping, decimation, LOD chains,
-  QuadriFlow, lightmap packing, texel density, collision hulls, cleanup,
-  booleans, joins, splits, mirrors, arrays and shells.
-- **Materials**: PBR slot assignment with packed workspace textures, UV
-  transforms, named UV sampling and normal tangents, alpha modes and material QA.
-- **Baking**: normal, ambient-occlusion, curvature and lightmap maps into a new
-  workspace PNG.
-- **Assets**: bounded GLB, FBX, OBJ and USD import; GLB morph targets and
-  shape-key animation; static, skinned and animated FBX, GLB and USD export;
-  FBX and USD texture sidecars; Unity, Unreal and Godot axis presets; LOD groups,
-  collision naming and bake pairs.
-- **Rigging**: armature creation, automatic skin binding, weight repair, pose
-  authoring, action creation, clip/NLA management, animation QA and retargeting.
-- **Previews**: isolated PNG previews, lit Eevee previews and multi-view review
-  sheets.
-- **Levels**: heightmap or procedural terrain, bulk placement and surface snapping.
-- **Scatter**: fixed Geometry Nodes instancing with explicit budgets.
-- **Ownership**: edit leases shared by independent MCP clients.
+The server publishes 20 tools over stdio. The [tool reference](docs/blender-mcp/source/pages/reference/tools.md) documents exact operations, bounds and response contracts.
 
-Every input and output is bounded. When Blender does not expose an operation,
-the server reports the boundary and fails closed instead of simulating a write.
-
-## Documentation
-
-The versioned documentation is published to
-[cavi-ai.xyz/docs/blender-mcp](https://cavi-ai.xyz/docs/blender-mcp). The source
-lives in this repository.
-
-- [Overview](docs/blender-mcp/source/pages/introduction/overview.md),
-  [Installation](docs/blender-mcp/source/pages/introduction/installation.md),
-  [Quickstart](docs/blender-mcp/source/pages/introduction/quickstart.md)
-- [Inspect a scene](docs/blender-mcp/source/pages/guides/scene-inspection.md)
-- [Prepare meshes](docs/blender-mcp/source/pages/guides/mesh-preparation.md)
-- [Materials and UVs](docs/blender-mcp/source/pages/guides/materials-and-uvs.md)
-- [Import and export assets](docs/blender-mcp/source/pages/guides/asset-import-export.md)
-- [Generate a mesh locally](docs/blender-mcp/source/pages/guides/local-generation.md)
-- [Rig and animate](docs/blender-mcp/source/pages/guides/rigging-and-animation.md)
-- [Preview and review](docs/blender-mcp/source/pages/guides/previews-and-review.md)
-- [Tools](docs/blender-mcp/source/pages/reference/tools.md),
-  [CLI](docs/blender-mcp/source/pages/reference/cli.md),
-  [Configuration](docs/blender-mcp/source/pages/reference/configuration.md),
-  [Limits](docs/blender-mcp/source/pages/reference/limits.md)
-- [Security model](docs/blender-mcp/source/pages/security/model.md)
-- [Troubleshooting](docs/blender-mcp/source/pages/guides/troubleshooting.md)
-
-## Runtime checks
-
-The server publishes 20 tools over stdio and sends each operation to a bridge
-that runs on Blender's main thread.
-
-`scene_info` and `runtime status` report the loaded bridge's protocol and source
-fingerprint. Status exits nonzero when the native implementation differs from
-the installed server. Preserve the active project and edit ownership before
-refreshing an outdated bridge; updating the MCP process alone does not reload it.
-
-The server type, failure contract and schema compaction come from
-[`cavi-mcp-core`](https://github.com/cavi-ai/mcp-core), shared with the other CAVI MCP servers.
-
-Everything runs on the local machine. The bridge binds only to IPv4 loopback and
-requires a random session token. There is no arbitrary Python tool, telemetry,
-external asset download or remote inference.
-
-## Configuration
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `CAVI_BLENDER_WORKSPACE` | `~/Documents/CaviBlender` | Workspace for saves, exports, previews, imports and generated assets |
-| `CAVI_BLENDER_CONNECTION` | `~/.cavi/blender-mcp/connection.json` | Private connection file with loopback port, token and pid |
-| `CAVI_BLENDER_BIN` | Blender on `PATH`, or the standard macOS app path | Executable used by `runtime start` |
-| `CAVI_TRIPOSR_PYTHON` | unset | Python 3.11 environment for optional local image-to-3D |
-| `CAVI_TRIPOSR_SOURCE` | unset | TripoSR checkout |
-| `CAVI_TRIPOSR_WEIGHTS` | unset | Local TripoSR weights directory |
-| `CAVI_GENERATION_PROVIDER` | `triposr` | Local image-to-3D provider: `triposr`, `triposg` or `triposg-mlx` |
-| `CAVI_TRIPOSG_PYTHON` | unset | Python 3.11 environment for TripoSG |
-| `CAVI_TRIPOSG_SOURCE` | unset | TripoSG checkout |
-| `CAVI_TRIPOSG_WEIGHTS` | unset | Local TripoSG weights directory |
-| `CAVI_TRIPOSG_MLX_PYTHON` | unset | Python 3.11+ with Pillow for TripoSG through mlx-agent |
-| `CAVI_TRIPOSG_MLX_AGENT` | unset | `mlx-agent` launcher script |
-| `CAVI_TRIPOSG_MLX_MODEL` | unset | Converted TripoSG model directory |
-
-Set a variable in both Blender's environment and the MCP server's environment
-when both processes read it. See [configuration](docs/blender-mcp/source/pages/reference/configuration.md).
-
-## Security
-
-The bridge listens on loopback and requires a random bearer token from a private
-connection file. Mutations require a claimed edit lease bound to the current
-project. Paths are confined to the workspace, including through symbolic links,
-and existing outputs are never overwritten. Changes are never retried after a
-timeout; inspect the scene before resubmitting an uncertain mutation.
-
-See the [security model](docs/blender-mcp/source/pages/security/model.md) and
-[SECURITY.md](SECURITY.md).
-
-## Tests
-
-```bash
-uv sync --locked --dev
-uv run --locked python -m unittest discover -s tests
-uv run --locked ruff check .
-npm install
-npm run eval:protocol
-```
-
-The unit suite does not need Blender. Native checks under `tests/blender_*.py`
-run against a disposable factory scene and an empty workspace, including
-animation QA and retargeting:
-
-```bash
-blender --background --factory-startup --python-exit-code 1 \
-  --python tests/blender_smoke.py -- /path/to/empty/workspace
-```
-
-Docs are built and verified with:
-
-```bash
-uv run --locked python -m scripts.docs.build
-uv run --locked python -m scripts.docs.verify
-```
-
-`npm run eval:protocol` checks discovery size, catalog token budgets,
-pagination, surface listing and protocol negotiation. `npm run eval:core` adds
-native application checks and requires Blender. See
-[MCP evaluation](docs/blender-mcp/source/pages/introduction/overview.md#evaluation).
-
-## Project status
-
-See [GitHub Releases](https://github.com/cavi-ai/blender-mcp/releases) and the
-[changelog](CHANGELOG.md). The tool surface can still change before 1.0.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Using the tools:** [overview](docs/blender-mcp/source/pages/introduction/overview.md), [installation](docs/blender-mcp/source/pages/introduction/installation.md), [quickstart](docs/blender-mcp/source/pages/introduction/quickstart.md), [troubleshooting](docs/blender-mcp/source/pages/guides/troubleshooting.md).
+- **Building an integration:** [tool reference](docs/blender-mcp/source/pages/reference/tools.md), [CLI](docs/blender-mcp/source/pages/reference/cli.md), [configuration](docs/blender-mcp/source/pages/reference/configuration.md), [limits](docs/blender-mcp/source/pages/reference/limits.md).
+- **Contributing:** [development setup, tests and contribution guidance](CONTRIBUTING.md). Reproduction steps and a small project that demonstrates an issue make bug reports useful.
+- **Following changes:** [changelog](CHANGELOG.md), [tags](https://github.com/cavi-ai/blender-mcp/tags), [GitHub Releases](https://github.com/cavi-ai/blender-mcp/releases) and [PyPI release history](https://pypi.org/project/cavi-blender-mcp/#history). The tool surface can change before 1.0.
 
 ## License
 
-MIT. Third-party product names belong to their owners. No vendor assets, logos
-or presets are included, and no endorsement is implied.
-
-## Response contracts and recovery
-
-The catalog declares fields for key status, ownership and export results. Existing
-additional details remain available. Discovery omits redundant schema titles while
-retaining validation constraints and field names.
-
-Anticipated MCP failures retain readable text and include code, operation, outcome,
-retry_safe and next_action. Unknown outcomes require application and output
-inspection; these hints never automatically retry a mutation. Unexpected defects
-remain opaque to callers.
+[MIT](LICENSE).

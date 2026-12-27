@@ -3,10 +3,43 @@
 from typing import Any, ClassVar, Literal
 
 from cavi_mcp_core.contracts import Result, VariantResult
-from pydantic import model_validator
+from pydantic import StrictInt, model_validator
+
+from .scene_mode import require_scene_mode
+
+
+class ImageReceipt(Result):
+    path: str
+    mime_type: Literal['image/png']
+
+
+class SceneRenderSettings(Result):
+    display_device: str
+    view_transform: str
+    look: str
+    exposure: float
+    gamma: float
+    bit_depth: str
+    file_format: str
+    color_mode: str
+    use_curve_mapping: bool
+    use_white_balance: bool | None
+    use_compositing: bool
 
 
 class SceneInfo(Result):
+    spatial: dict[str, Any] | None = None
+    region: dict[str, Any] | None = None
+    scope: str | None = None
+    mesh: str | None = None
+    mesh_sha256: str | None = None
+    seams_sha256: str | None = None
+    faces: list[dict[str, Any]] | None = None
+    vertices: StrictInt | list[dict[str, Any]] | None = None
+    uv: dict[str, Any] | None = None
+    edges: list[dict[str, Any]] | None = None
+    surface_pick: dict[str, Any] | None = None
+    render_settings: SceneRenderSettings | None = None
     bridge: dict[str, Any] | None = None
     source_state: dict[str, Any] | None = None
     name: str | None = None
@@ -22,6 +55,11 @@ class SceneInfo(Result):
     instance_collection: str | None = None
     instance_offset: list[float] | None = None
     scene_instances: list[str] | None = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def vertex_shape(cls,value):
+        return require_scene_mode(value)
 
 
 class MeshQuality(Result):
@@ -45,6 +83,7 @@ class UVLayout(VariantResult):
     complete: bool
     objects: list[dict[str, Any]]
     not_checked: list[str]
+    dirty: bool | None = None
     unique_tile_ready: bool | None = None
     texture_resolution: list[int] | None = None
     overlap: dict[str, Any] | None = None
@@ -68,24 +107,45 @@ class UVLayout(VariantResult):
         return schema
 
 
-class Ownership(Result):
-    active: bool
-    owner: str | None
-    project_id: str
-    claimed_project_id: str | None
-    expires_in: float
+class Ownership(VariantResult):
+    shapes = (('active', 'owner', 'project_id', 'claimed_project_id', 'expires_in'),
+              ('connected', 'pid', 'generation', 'version', 'bridge_compatibility'))
+    nullable_shape_fields = frozenset({'owner', 'claimed_project_id', 'idle_seconds',
+                                       'previous_owner', 'lease_id'})
+    active: bool | None = None
+    owner: str | None = None
+    project_id: str | None = None
+    claimed_project_id: str | None = None
+    expires_in: float | None = None
     idle_seconds: float | None = None
     previous_owner: str | None = None
     lease_id: str | None = None
+    connected: bool | None = None
+    pid: int | None = None
+    generation: str | None = None
+    version: str | None = None
+    bridge_compatibility: dict[str, Any] | None = None
+    restarted: bool | None = None
+
+
+class BakePairFile(Result):
+    path: str
+    bytes: int
+    objects: list[str]
 
 
 class AssetResult(Result):
+    sha256: str | None = None
+    project_id: str | None = None
+    opened: bool | None = None
     uv_maps: list[dict[str,Any]] | None = None
     path: str | None = None
     bytes: int | None = None
     objects: list[str | dict[str, Any]] | None = None
     axis: str | None = None
     pairs: int | None = None
+    low: BakePairFile | None = None
+    high: BakePairFile | None = None
     textures: int | list[dict[str, Any]] | None = None
 
 
@@ -116,6 +176,9 @@ class SceneEditResult(VariantResult):
     width: int | None = None
     height: int | None = None
     bit_depth: int | None = None
+    sha256: str | None = None
+    camera_projection: dict[str, Any] | None = None
+    geometry_identity: dict[str, Any] | None = None
 
 
 Number = int | float
@@ -157,6 +220,7 @@ class SkinClearance(Result):
     complete: bool
     passed: bool
     frames: list[Number]
+    all_frames_tested: bool = False
 
 
 class RigMotionComparison(Result):
@@ -168,6 +232,7 @@ class RigMotionComparison(Result):
     tolerance_m: Number
     frames: list[Number]
     meshes: list[Record]
+    all_frames_tested: bool = False
 
 
 class RigInspection(Result):
@@ -198,7 +263,7 @@ class ObjectEditResult(ObjectFields):
     nullable_shape_fields = frozenset(
         {"parent", "previous_parent", "mesh", "shape_key_action", "action_slot"}
     )
-    shapes = (OBJECT_FIELDS, ("source", "count", "linked", "offset", "objects"))
+    shapes = (OBJECT_FIELDS, ("source", "count", "linked", "offset", "objects"), ("name", "deleted", "count"))
     source: str | None = None
     count: int | None = None
     linked: bool | None = None
@@ -208,6 +273,18 @@ class ObjectEditResult(ObjectFields):
     frame_range: list[Number] | None = None
     frames: list[Number] | None = None
     mesh_copy: Record | None = None
+    deleted: list[str] | None = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def deletion_receipt(cls,value):
+        if isinstance(value,dict) and value.get('deleted') is not None:
+            names=value['deleted']
+            if (not isinstance(names,list) or not names or any(type(name) is not str for name in names)
+                    or len(set(names))!=len(names) or value.get('name') not in names
+                    or type(value.get('count')) is not int or value['count']!=len(names)):
+                raise ValueError('Deletion receipts need unique names, their root and an exact count')
+        return value
 
 
 class RigEditResult(ObjectFields):
@@ -223,6 +300,7 @@ class RigEditResult(ObjectFields):
     armature: str | None = None
     bone_count: int | None = None
     bones: list[Record] | None = None
+    deform_bones: list[str] | None = None
     bindings: int | None = None
     meshes: list[Record] | None = None
     action: str | None = None
@@ -257,6 +335,11 @@ class ProceduralAssetResult(Result):
 
 
 class MeshEditResult(ObjectFields):
+    face_material: Record | None = None
+    vertex_edit: Record | None = None
+    seam_edit: Record | None = None
+    face_unwrap: Record | None = None
+    extrusion: Record | None = None
     nullable_shape_fields = frozenset(
         {"parent", "symmetry_axis", "density_before", "density_after", "shape_key_action"}
     )
@@ -273,7 +356,7 @@ class MeshEditResult(ObjectFields):
     levels: list[Record] | None = None
     source_renamed: bool | None = None
     uv_layer: str | None = None
-    texture_resolution: int | None = None
+    texture_resolution: int | list[int] | None = None
     source: str | None = None
     shape: str | None = None
     count: int | None = None
@@ -289,7 +372,7 @@ class MeshEditResult(ObjectFields):
 class MaterialAssignment(VariantResult):
     shapes = (('material', 'objects', 'slot', 'updated', 'material_users', 'base_color_srgb',
                'roughness', 'metallic', 'base_color_texture', 'textures', 'config', 'texture_packed'),
-              ('material', 'nodes', 'total', 'links'))
+              ('material', 'nodes', 'total', 'links'),('material','node_types','total'))
     nullable_shape_fields = frozenset({'base_color_texture'})
     material: str
     objects: list[str] | None = None
@@ -307,6 +390,7 @@ class MaterialAssignment(VariantResult):
     reserved_empty_slots: list[str] | None = None
     instance: str | None = None
     nodes: list[dict[str, Any]] | None = None
+    node_types: list[dict[str, Any]] | None = None
     total: int | None = None
     links: list[dict[str, Any]] | None = None
     changed_inputs: list[str] | None = None
@@ -321,7 +405,7 @@ class MapBakeResult(Result):
     path: str
     bytes: int
     sha256: str
-    map: Literal["normal", "ao", "curvature", "lightmap", "shader"]
+    map: Literal["normal", "ao", "curvature", "lightmap", "vertex_color", "vertex_orm", "shader"]
     resolution: int
     samples: int
     margin: int

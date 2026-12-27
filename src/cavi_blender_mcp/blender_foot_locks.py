@@ -5,11 +5,12 @@ import math
 import bpy
 from mathutils import Vector
 
-from .blender_bridge import info, new_name, vector
 from .blender_errors import preflight
+from .blender_lookup import info, new_name, vector
 from .blender_rig import action_context
 from .blender_rig_bake import bake
 from .blender_rig_contacts import contact_frames
+from .blender_rig_contacts import report as contact_report
 from .blender_rig_controls import armature
 from .blender_rigging import label
 
@@ -29,9 +30,9 @@ LOCK_KEYS = {"pole", "pole_angle_degrees", "blend_in_frames", "blend_out_frames"
 def prepare(rig, source, windows, name):
     if not isinstance(windows, list) or not 1 <= len(windows) <= 16:
         raise ValueError("foot_locks needs 1 to 16 declared windows")
-    unit = bpy.context.scene.unit_settings.scale_length
-    if not math.isfinite(unit) or unit <= 0:
-        raise ValueError("Contact locks need a finite positive metre scale")
+    from .blender_geometry import unit_scale
+
+    unit = unit_scale()
     parsed = []
     for index, spec in enumerate(windows):
         if not isinstance(spec, dict) or set(spec) - CONTACT_KEYS - LOCK_KEYS:
@@ -203,6 +204,13 @@ def lock_contacts(p):
                     "blend_range": [item["begin"], item["end"]],
                 }
             )
+        checked = contact_report(rig, action, [item["contact"] for item in parsed])
+        missed = [item for item in checked if not item["passed"]]
+        if missed:
+            detail = ", ".join(
+                f"{item['bone']} drift {item['max_drift_m']:.6g} m height {item['max_height_error_m']:.6g} m"
+                for item in missed)
+            raise ValueError("Foot lock missed a declared contact window: " + detail)
         scene.frame_set(frame[0], subframe=frame[1])
         bpy.context.view_layer.update()
     except Exception:
@@ -234,5 +242,5 @@ def lock_contacts(p):
         "preparation": prepared,
         "locks": receipts,
         "source_action_preserved": True,
-        "contact_validation": "required",
+        "contact_validation": checked,
     }

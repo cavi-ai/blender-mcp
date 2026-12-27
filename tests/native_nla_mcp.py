@@ -19,6 +19,15 @@ import cavi_blender_mcp
 PACKAGE_ROOT = Path(cavi_blender_mcp.__file__).resolve().parents[1]
 
 
+async def verify_source_identity(env):
+    process=await asyncio.create_subprocess_exec(sys.executable,'-m','unittest','discover',
+        '-s',str(Path(__file__).parent),'-p','test_source_identity.py',
+        '-k','test_native_save_and_external_replacement_keep_distinct_source_identity',
+        env={**env,'CAVI_SOURCE_IDENTITY_NATIVE':'1'},stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
+    output,_=await process.communicate()
+    assert process.returncode==0,output.decode()
+
+
 async def exercise(root, env):
     params = StdioServerParameters(command=sys.executable,
         args=['-m', 'cavi_blender_mcp.server'], env=env)
@@ -90,10 +99,13 @@ def main(exercise=exercise, setup=None):
                'CAVI_BLENDER_CONNECTION': str(root/'connection.json')}
         env.pop('PYTHONPATH', None)
         prelude = f'runpy.run_path({str(setup)!r})' if setup is not None else ''
-        worker = f"""import runpy,time
+        worker = f"""import faulthandler,runpy,time
 from pathlib import Path
+faulthandler.enable()
+print('Preparing native Blender fixture: ' + {setup.name if setup else 'no setup script'!r}, flush=True)
 runpy.run_path({str(PACKAGE_ROOT/'cavi_blender_mcp/bootstrap.py')!r})['load_package']()
 {prelude}
+print('Registering the Blender bridge', flush=True)
 from cavi_blender_mcp import blender_bridge as bridge
 bridge.register()
 deadline=time.monotonic()+120
@@ -111,8 +123,13 @@ finally:
             try:
                 deadline = time.monotonic()+30
                 while not (root/'connection.json').exists():
-                    if process.poll() is not None or time.monotonic()>deadline:
-                        raise RuntimeError((root/'blender.log').read_text())
+                    status = process.poll()
+                    if status is not None:
+                        raise RuntimeError(f"Blender exited with status {status} before the bridge was ready.\n"
+                                           + (root/'blender.log').read_text(errors='replace'))
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Blender did not start the bridge within 30 seconds.\n"
+                                           + (root/'blender.log').read_text(errors='replace'))
                     time.sleep(.05)
                 result = asyncio.run(exercise(root, env))
             finally:

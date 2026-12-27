@@ -11,13 +11,15 @@ whether it executed.
 
 ## The bridge is not running
 
-`Blender bridge is not running; start Blender with the bridge` means no private
-connection file was found.
+``Blender bridge is not running; run `cavi-blender-mcp runtime start` `` means no
+private connection file was found. With `removed a stale connection file`, the
+file named a Blender process that has exited, and the server removed it.
 
 - Run `cavi-blender-mcp runtime start`, or from a source checkout start Blender
   with `scripts/start_bridge.py`.
+- With the extension installed, open Blender, or press **Start Bridge** in the
+  3D Viewport sidebar's **CAVI** tab, which also shows why a start was refused.
 - Confirm the MCP server and Blender use the same `CAVI_BLENDER_CONNECTION`.
-- If a stale pid was found, the connection file is removed automatically.
 
 ## Connection failed or outcome is unknown
 
@@ -78,7 +80,7 @@ Inspect and claim again.
 
 Imports are bounded and preflighted:
 
-- The file must be inside the workspace and at most 64 MiB.
+- The file must be inside the workspace and at most `CAVI_BLENDER_SOURCE_MAX_BYTES` (default 64 MiB).
 - The asset name must be new and at most 58 UTF-8 bytes.
 - External textures, cameras, lights, unsupported shape keys or animation are
   refused according to the format table in
@@ -87,8 +89,9 @@ Imports are bounded and preflighted:
 
 ## Image-to-3D is unavailable
 
-`Configure CAVI_TRIPOSR_*`, `Configure CAVI_TRIPOSG_*` or
-`Configure CAVI_TRIPOSG_MLX_*` means the selected provider's environment,
+`Configure CAVI_TRIPOSR_*`, `Configure CAVI_TRIPOSG_*`,
+`Configure CAVI_TRIPOSG_MLX_*` or `Configure CAVI_TRELLIS2_MLX_*` means the
+selected provider's environment,
 source, weights, launcher or model path is missing or not absolute. See
 [Generate a mesh locally](local-generation.md).
 

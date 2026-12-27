@@ -7,30 +7,158 @@ adds its lines under Unreleased and never edits a version.
 
 ## Unreleased
 
-- Require Python 3.15 or newer; CI, documentation and PyPI publishing run Python 3.15.
-- Branch authored materials and nested shader groups onto selected mesh slots.
-- Preserve shared geometry with object bindings and retain external image/action references.
-- Share material-slot capture and rollback across assignment and finish variants.
+## 0.62.0 - 2026-12-26
 
-- Make shared mesh data independent without replacing the object or applying transforms.
-- Retain skin, animated shape keys and material-slot bindings; clean failed copies.
-- Keep scene and object-transform dispatch separate from UV transforms.
+### Added
 
-- Transform explicit source-face UVs on an existing layer without rebuilding geometry.
-- Preserve skin weights, shape keys, other UVs and selection; roll back failed writes.
-- Report affected faces, materials and before/after UV bounds.
+- `CAVI_BLENDER_SOURCE_MAX_BYTES` sets the source-file and GLB byte ceiling for imports, guides and generation output. The default remains 64 MiB.
 
-- The package version, and the release the documentation names, come from the git tag.
-- Generation removes a plain background of any colour from opaque images, keeps enclosed colours and refuses busy backgrounds.
-- `unwrap` packs islands `margin_px` apart (default 4 px at `texture_resolution` 1024) instead of 2% of the UV square, clear of the tile border, and gives faces that fold over their own island new islands; `island_margin` still sets a fraction.
-- `decimate_to` dissolves faces collapsed onto coincident vertices.
-- `inspect_uv_layout` sizes its comparison budget at 50 per inspected triangle unless one is given.
+## 0.61.0 - 2026-12-21
 
-- Check source UV coverage against an existing tiled image before rendering.
-- Report missing, unavailable and unused tiles with affected object and face examples.
-- Keep incomplete analysis from passing and retain per-material object overrides.
-- Share source UV collection and analytic clipping with unique-tile inspection.
-- Expose native shader UV-map/projection settings and mesh render-active UV names.
+### Added
+
+- `inspect_mesh_quality` `topology` reports inconsistent winding edges, coincident vertex pairs, sliver triangles and self-intersecting face pairs with up to 32 examples each, and marks budget-limited searches incomplete.
+- `inspect_skin_clearance` with `include_worst_support` reports up to 16 `ambiguity_examples` per garment, with the probe, nearest body triangle and causes of each unresolved classification.
+- `asset_io` `action="generate"` takes a TRELLIS.2 `bbox` that fits the generated shape and bounds to X, Y and Z sizes.
+- `asset_io` `action="generate"` takes `quality="high"`, which runs `trellis2-mlx` at resolution 1024.
+- `asset_io` `action="generate"` with `prompt` and a `.exr` path writes a half-float scene-linear panorama whose 8-bit white reaches 16.
+- `CAVI_BLENDER_TOOLS=core` publishes 12 tools in about 11,300 catalog tokens; `full`, the default, publishes all 20.
+- Local generation and panorama requests send a progress notification every 30 seconds while the model runs.
+- `tests/run_native.py` runs every native Blender check; CI runs all 117 instead of 30.
+- The local model evaluation adds a `trellis2-mlx` case that runs `quality="high"` with `bbox`.
+
+### Changed
+
+- The MCP instructions point clients to parameter-specific units and action-specific hash guards. The tool reference lists every `mesh_edit` modifier kind, `object_edit` primitive type and other string enum value.
+- `scene_info` spatial distance proofs compute triangle distances in numpy batches.
+- One local generation or panorama runs per workspace at a time; another request fails until it returns.
+- Each bridge operation declares its timeout class, lease and source-preservation flags in one table.
+- The tool catalog bypasses schema definitions that only point to another definition.
+- Generation and panorama timeouts, steps, seeds, grids, face caps, threads, seam band and EXR white are read from `<PREFIX>_<QUALITY>_<NAME>`, then `<PREFIX>_<NAME>`, over built-in defaults; `trellis2-mlx` `high` defaults to 3000 seconds.
+
+### Fixed
+
+- The `inspect_mesh_quality` `checks` description states that an omitted or empty list runs no checks.
+- Cancelling a local generation or panorama request stops the model worker and publishes nothing.
+- `assign_material` `action="make_unique"` copies report the socket availability of their source.
+- Perspective previews in `render_preview` and `review_sheet` frame the bounding sphere from the camera's effective field of view, so small assets fill the frame.
+- Zero-area clip triangles report zero UV intersection area.
+
+## 0.60.0 - 2026-11-21
+
+### Added
+
+- Garment clearance supports exact fractional sample frames, rest-pose checks, region summaries, closest body witnesses and bounded connected violation patches.
+- Proportional vertex edits can restrict falloff to selected faces and keep region boundary vertices fixed.
+- `geometry_nodes` `create`, `add_node` and `link` build a Geometry Nodes group on a mesh.
+- `scene_edit` `compositor` adds and links nodes on the scene compositor.
+- `object_edit` adds a bounded rigid-body bake, particle emitter, hair curves and volume-to-mesh resolution.
+- `asset_io` imports one workspace OpenVDB volume. `mesh_edit` `sculpt_stroke` uses the Draw brush, refuses background mode, and refuses a stroke that leaves the mesh unchanged.
+
+### Fixed
+
+- Node links retain existing connections when an edit is rejected; successful rewiring preserves native socket limits.
+- Garment clearance marks hidden or uncertain union boundaries ambiguous rather than reporting an internal surface as the boundary.
+- Spatial distance handles thin triangles, reuses search bounds and does not claim a positive minimum when contact is detected.
+- UV overlap keeps the raster ratio separate from analytic pairwise area, which may count stacked regions more than once.
+- Convex collision over the vertex limit uses the containing box instead of a hull of a vertex subset.
+- Lightmap and mesh-quality overlap report an analytic pair count. A zero cell-center ratio alone does not prove overlap clearance.
+- Spatial clearance reports an exact triangle distance when the search finishes, and leaves the minimum unproven when the pair budget runs out.
+- Motion, garment, and contact checks set `all_frames_tested` and evaluate every integer frame when the sample count can hold the range.
+- World-space retarget rejects a pose the target hierarchy does not round-trip within 0.0001.
+- Foot lock measures the declared contact windows and removes the copy when a window misses its tolerance.
+- Panorama wrap keeps the source width so longitude is not stretched.
+- Symmetry classifies the center plane by world distance under shear.
+- Terrain value noise keeps each seed's amplitude. Heightmap borders use a full reflected filter window.
+
+## 0.59.0 - 2026-11-19
+
+### Added
+
+- `cavi-blender-mcp extension install` installs and enables a Blender extension that starts the bridge in your own interactive Blender, with your preferences and add-ons; `extension build` writes the archive for Install from Disk. The extension loads the installed server package, so its bridge build identity matches the server.
+- `rig_edit` `metarig` adds a Rigify `basic_human`, `human` or `basic_quadruped` metarig fitted to a `source` mesh; `generate_rig` generates a named rig from it with Blender's bundled Rigify and lists its deform bones.
+- `asset_io` export `deform_only` with `animations` writes only deform bones: GLB keeps the deform bones, FBX and USD also their non-deform ancestors. A Rigify `basic_human` rig exports 35 bones to GLB and 56 to FBX or USD instead of 222.
+
+### Changed
+
+- Requires MCP Core 0.1.5; Dependabot updates `uv.lock`.
+- The native evaluation's context floor is 28.
+- Armatures hold up to 512 bones for editing, posing and animated export; a call still takes up to 128 bone specifications. `bind` counts deform bones toward its 64-bone limit.
+- Failures with an unknown outcome name `scene_info` (or `session_control` for ownership) as `next_action`.
+- Argument errors use MCP Core's wording: `Not valid for action=<action>: <names>` and `<name> is required for action=<action>`.
+- The server refuses a relative `CAVI_BLENDER_WORKSPACE`; `runtime start` expands `~` in `CAVI_BLENDER_BIN` and prefers the macOS app over `PATH`.
+- The Blender bridge loads the server's installed MCP Core `workspace` and `files` modules to resolve workspace inputs and read import and texture sources; a source that changes while read is refused. The bridge build identity covers those modules.
+- Native checks and CI target Blender 5.3.0 and Node.js 26.
+- The server instructions name the start-up order: `scene_info`, `cavi-blender-mcp runtime start` when the bridge is not running, then `session_control` inspect and claim.
+- An offline bridge error names `cavi-blender-mcp runtime start`.
+
+### Fixed
+
+- A failed texture-sidecar export removes its new `.fbm` folder through MCP Core, including one left without write permission, and names anything it cannot remove.
+- `rig_edit` `constraint` accepts a constraint without `type` as `IK`, as its schema states; the schema no longer carries a discriminator mapping to definitions it does not contain.
+- `asset_io` generate workers run through MCP Core's bounded process runner: a timeout stops the worker's whole process group, and a worker that exits is no longer held by a background child keeping its output open.
+
+## 0.58.0 - 2026-11-18
+
+### Added
+
+- `asset_io` generate `quality="fast"` runs the MLX providers with fewer steps (TripoSG also on a 256³ grid).
+- Mesh cleanup's `delete_fragments` step removes connected parts under 0.5% of the surface area.
+- TRELLIS.2 image-to-3D through mlx-agent as `trellis2-mlx`, reporting whether the mesh has vertex colors.
+- `bake` map `vertex_color` projects high-poly color attributes into an sRGB base color PNG.
+- `bake` map `vertex_orm` projects the high-poly second color attribute (glTF `COLOR_1`) into a Non-Color occlusion, roughness and metallic PNG.
+- `asset_io` generate with `prompt` writes a horizontally wrapping 2048×1024 panorama PNG from the local image model for `world.hdri`.
+- `asset_io` generate with `trellis2-mlx` takes `views` (more images of the object) and a `guide` GLB that sets the shape and frame.
+- `assign_material` takes `occlusion_texture`, channel-packed `orm_texture` and `height_texture` with `height_scale`; GLB export writes the occlusion map.
+- `mesh_edit` `texel_density` and `unwrap` and the `review_sheet` texel heatmap take `texture_resolution` as `[width, height]`.
+- `scene_edit` render takes `end_frame` and `frame_step` to render numbered frame sequences.
+- `rig_edit` action `edit_bones` adds, moves, reparents and removes bones on an existing armature.
+- `asset_io` imports STL, PLY and Alembic and exports static OBJ (with MTL), STL, PLY and Alembic.
+- `geometry_nodes` action `add` attaches an existing node group as a new modifier; `scatter` takes `align_to_normal`, `max_slope_degrees` and `density_group`.
+- `mesh_edit` modifier kinds `weld`, `displace`, `weighted_normal`, and `shrinkwrap` and `data_transfer` from an `operand` mesh, with scalar updates.
+- `create_primitive` kinds `torus`, `icosphere`, `grid`, `bezier_curve` and `text` (with `body`).
+- `object_edit` action `visibility` sets `hide_viewport` and `hide_render` on one object.
+- `object_edit` action `keyframe` keys location, rotation and scale of any object, camera or light into a new action with per-key interpolation.
+- `session_control` actions `status` and `restart` report and restart the Blender bridge, as the `runtime` CLI does.
+- `scene_info` `spatial` takes an object form with subject and context lists, `proposed_world_delta`, `min_clearance_m` and `samples_per_side`.
+
+### Fixed
+
+- `snap_to_grid` snaps the world position, rounding halves up on every axis, so parented objects land on the grid.
+- UV coverage and overlap count texel centres on a shared triangle edge once instead of dropping them.
+- `uv_transform` with a density target rotates in texture pixels, so non-square textures keep texel shape.
+- Image terrain interpolates heights linearly and averages pixels finer than the terrain grid instead of terracing and aliasing.
+- `scatter` density counts points per square metre in scenes whose unit is not one metre.
+- Spatial queries, picking, clearance, contacts, vertex falloff, skin transfer and motion checks measure a unitless scene as one metre per unit, matching FBX export.
+- Mesh cleanup's merge step dissolves faces thinner than the merge distance.
+- `mesh_edit` `remesh_quad` collapses or separates edges QuadriFlow reads as zero length, so voxel-rebuilt meshes remesh.
+- Mesh unwrap gives faces projected again after a fold the texel density of the rest of the surface.
+- Mesh unwrap joins UV corners that island scaling leaves a float step apart, so pinched surfaces pack without sliver overlaps.
+- `rig_edit` `retarget` without calibration keys child bones against their parent's pose at the same frame and keeps rotation keys in one quaternion hemisphere.
+- `mesh_edit` `uv_transform` with a density target reports the selected faces' materials instead of reading stale face data.
+- FBX and USD texture sidecars keep 8-bit sRGB image pixels and alpha as stored instead of applying a second color transfer.
+
+## 0.57.0 - 2026-11-09
+
+### Added
+
+- Author shader nodes, links, color ramps, and reusable groups with typed inputs and outputs.
+- Edit modifier stacks, mesh regions, source vertices, and selected-face material assignments.
+- Pick source and evaluated surfaces from camera pixels and inspect scene placement.
+- Unwrap selected faces with authored seams, edit UV islands, and match texture density.
+- Inspect UDIM coverage, select named UV layers, and bake authored shader channels.
+- Open saved projects, control preview color settings, and triangulate FBX exporter copies.
+
+### Changed
+
+- Requires Python 3.15 or newer and MCP Core 0.1.3 or newer.
+- Register supervised Blender and generation processes before execution.
+- Preserve shared geometry and material bindings when branching materials or extracting faces.
+
+### Fixed
+
+- Pack UV islands with pixel-based margins and detect folded source UVs.
+- Remove plain backgrounds of any color before local mesh generation.
 
 ## 0.56.0 - 2026-11-04
 
@@ -38,6 +166,8 @@ adds its lines under Unreleased and never edits a version.
 - Inspect per-tile dimensions and packed file hashes, with a source-manifest fingerprint.
 - Retain mixed tile sizes, native precision and logical tile paths through material-library handoff.
 - Reuse unchanged sets and refresh changed tiles without altering other image users.
+- The server type, failure contract and schema compaction come from `cavi-mcp-core`; unknown tool names return a `TOOL_NOT_FOUND` failure.
+- TripoSG image-to-3D providers on Apple Silicon, CUDA or CPU, and through mlx-agent as `triposg-mlx`, selected with `CAVI_GENERATION_PROVIDER`.
 
 ## 0.55.0 - 2026-11-04
 
@@ -156,16 +286,6 @@ adds its lines under Unreleased and never edits a version.
 - Bake fractional frames and driven shape weights onto independent export copies.
 - Preserve subframe GLB keys and export a sampled active FBX take with import identity metadata.
 - Accept bounded FBX shape-key imports.
-
-## Unreleased
-
-### Changed
-
-- The server type, failure contract and schema compaction come from `cavi-mcp-core`; unknown tool names return a `TOOL_NOT_FOUND` failure.
-
-### Added
-
-- TripoSG image-to-3D providers on Apple Silicon, CUDA or CPU, and through mlx-agent as `triposg-mlx`, selected with `CAVI_GENERATION_PROVIDER`.
 
 ## 0.36.0 - 2026-11-03
 

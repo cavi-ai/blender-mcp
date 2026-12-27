@@ -25,20 +25,20 @@ classifiers = [
   "Topic :: Software Development :: Libraries :: Python Modules",
   "Typing :: Typed",
 ]
-dependencies = ["anyio>=4.5,<5", "cavi-mcp-core>=0.1,<0.2", "mcp>=2.3,<3", "pydantic>=2.11,<3"]
+dependencies = ["anyio>=4.5,<5", "cavi-mcp-core>=0.1.5,<0.2", "mcp>=2.3,<3", "pydantic>=2.11,<3"]
 
 [project.urls]
-Homepage = "https://cavi-ai.xyz"
+Homepage = "https://cavi-ai.xyz/products/blender-mcp/"
 Repository = "https://github.com/cavi-ai/blender-mcp"
 Issues = "https://github.com/cavi-ai/blender-mcp/issues"
-Documentation = "https://cavi-ai.xyz/docs/blender-mcp"
+Documentation = "https://cavi-ai.xyz/docs/blender-mcp/"
 Changelog = "https://github.com/cavi-ai/blender-mcp/blob/main/CHANGELOG.md"
 
 [project.scripts]
 cavi-blender-mcp = "cavi_blender_mcp.server:main"
 
 [dependency-groups]
-dev = ["numpy>=2,<3", "pillow>=13,<14", "ruff>=0.14,<1"]
+dev = ["numpy>=2,<3", "pillow>=13,<14", "ruff>=0.14,<1", "scipy>=1.18,<2"]
 
 # The version comes from the git tag: vX.Y.Z builds X.Y.Z, later commits X.Y.(Z+1).devN+g<sha>.
 [tool.hatch.version]

@@ -6,11 +6,12 @@ import re
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
-from .blender_bridge import editable_mesh, info, number, selected
+from .blender_lookup import editable_mesh, info, number, selected
 from .naming import LOD, base_name
-from .uvmath import density, overlap
+from .uv_layout import measured_overlap
+from .uvmath import density
 
 MAX_TRIANGLES = 500000
 MAX_UV_TRIANGLES = 200000
@@ -18,13 +19,15 @@ MAX_PARTS = 64
 SEAM_WEIGHT = 10.0
 RELAXATION = (("seams", SEAM_WEIGHT), ("seams_unweighted", 1.0), ("plain", None))
 TOLERANCE = 1.1
+QUADRIFLOW_TOLERANCE = 1e-4
 # CONCAVE/CONVEX packing takes seconds to minutes on few islands in Blender 5.2.
 PACK = {"margin_method": "FRACTION", "rotate": True, "rotate_method": "CARDINAL",
         "shape_method": "AABB"}
 AXES = {"X", "Y", "Z"}
 COINCIDENT = 1e-9  # Below float32 spacing at unit scale: only vertices collapsed onto each other.
-CLEANUP_STEPS = {"merge", "delete_loose", "recalc_normals", "triangulate",
+CLEANUP_STEPS = {"merge", "delete_loose", "delete_fragments", "recalc_normals", "triangulate",
                  "clear_custom_normals"}
+FRAGMENT_SHARE = 0.005  # A connected part under this share of the surface area is debris.
 
 
 def triangle_count(mesh):
@@ -45,6 +48,15 @@ def integer(p, key, default, low, high):
     if type(value) is not int or not low <= value <= high:
         raise ValueError(f"{key} must be an integer from {low} to {high}")
     return value
+
+
+def texture_size(value):
+    """Square size or [width, height] in pixels, as (width, height)."""
+    size = [value, value] if type(value) is int else value
+    if (not isinstance(size, (list, tuple)) or len(size) != 2
+            or any(type(v) is not int or not 1 <= v <= 4096 for v in size)):
+        raise ValueError("texture_resolution must be an integer or [width, height] from 1 to 4096")
+    return tuple(size)
 
 
 def layer_name(value, default=None):
@@ -206,20 +218,75 @@ def decimate_to(p):
             "symmetry_axis": axis, "warnings": missed(value.name, result)}
 
 
+def close_edge(edge):
+    """QuadriFlow refuses edges whose endpoints match within 1e-4 on every axis."""
+    a, b = edge.verts
+    return all(abs(x - y) <= QUADRIFLOW_TOLERANCE for x, y in zip(a.co, b.co, strict=True))
+
+
+def collapsible(edge):
+    # Link condition: the endpoints share only the two opposite vertices, so the
+    # collapse keeps a closed manifold closed and manifold.
+    a, b = edge.verts
+    opposite = {v for face in edge.link_faces for v in face.verts} - {a, b}
+    ring = ({v for e in a.link_edges for v in e.verts}
+            & {v for e in b.link_edges for v in e.verts}) - {a, b}
+    return len(edge.link_faces) == 2 and ring == opposite
+
+
+def separate_close_vertices(bm):
+    """Collapse or separate QuadriFlow's zero-length edges; returns how many edges changed."""
+    if not any(close_edge(edge) for edge in bm.edges):
+        return 0
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    changed, progress = 0, True
+    while progress:
+        progress = False
+        for edge in [e for e in bm.edges if close_edge(e)]:
+            if edge.is_valid and close_edge(edge) and collapsible(edge):
+                bmesh.ops.collapse(bm, edges=[edge], uvs=True)
+                changed, progress = changed + 1, True
+    bm.normal_update()
+    # Edges the link condition keeps are pushed apart; positions move, topology does not.
+    for _ in range(8):
+        remaining = [edge for edge in bm.edges if close_edge(edge)]
+        if not remaining:
+            break
+        for edge in remaining:
+            a, b = edge.verts
+            offset = b.co - a.co
+            direction = offset.normalized() if offset.length > 1e-9 else a.normal
+            b.co = a.co + direction * 3 * QUADRIFLOW_TOLERANCE
+            changed += 1
+    return changed
+
+
 def remesh_quad(p):
     value, before = source(p["name"], 200000)
     faces = integer(p, "target_faces", None, 16, 100000)
     sharp, boundary = boolean(p, "preserve_sharp", False), boolean(p, "preserve_boundary", True)
-    with selected([value]), bpy.context.temp_override(
-        object=value, active_object=value, selected_objects=[value],
-        selected_editable_objects=[value],
-    ):
-        result = bpy.ops.object.quadriflow_remesh(
-            mode="FACES", target_faces=faces, use_preserve_sharp=sharp,
-            use_preserve_boundary=boundary, use_mesh_symmetry=False, smooth_normals=False,
-            seed=0)
-    if "FINISHED" not in result:
-        raise RuntimeError("QuadriFlow did not finish; the mesh must be manifold")
+    original, prepared = bmesh.new(), bmesh.new()
+    try:
+        original.from_mesh(value.data)
+        prepared.from_mesh(value.data)
+        separated = separate_close_vertices(prepared)
+        if separated:
+            prepared.to_mesh(value.data)
+        with selected([value]), bpy.context.temp_override(
+            object=value, active_object=value, selected_objects=[value],
+            selected_editable_objects=[value],
+        ):
+            result = bpy.ops.object.quadriflow_remesh(
+                mode="FACES", target_faces=faces, use_preserve_sharp=sharp,
+                use_preserve_boundary=boundary, use_mesh_symmetry=False, smooth_normals=False,
+                seed=0)
+        if "FINISHED" not in result:
+            if separated:
+                original.to_mesh(value.data)
+            raise RuntimeError("QuadriFlow did not finish; the mesh must be manifold")
+    finally:
+        original.free()
+        prepared.free()
     mesh = value.data
     quads = sum(len(face.vertices) == 4 for face in mesh.polygons)
     return {**info(value), "triangles_before": before, "faces_target": faces,
@@ -341,7 +408,7 @@ def unit_scale():
 
 
 def uv_overlap(mesh, layer, resolution):
-    return overlap(uv_triangles(mesh, layer), resolution)
+    return measured_overlap(uv_triangles(mesh, layer), resolution)
 
 
 def edit_uvs(value, layer, steps):
@@ -403,7 +470,8 @@ def lightmap_uv(p):
 def texel_density(p):
     value, _ = source(p["name"], MAX_UV_TRIANGLES)
     target = number(p.get("target_px_per_m"), 0.01, 100000, "target_px_per_m")
-    size = integer(p, "texture_resolution", 1024, 1, 4096)
+    requested_size = p.get("texture_resolution", 1024)
+    size = texture_size(requested_size)
     pack = boolean(p, "pack", False)
     layers = value.data.uv_layers
     requested = p.get("uv_layer")
@@ -413,7 +481,7 @@ def texel_density(p):
         raise ValueError("UV layer does not exist; unwrap first")
     unit = unit_scale()
     points = world_triangles(value, unit)
-    before = density(points, uv_triangles(value.data, layer), (size, size))
+    before = density(points, uv_triangles(value.data, layer), size)
     if before is None:
         raise ValueError("Mesh has no mapped area in this UV layer")
     factor = target / before
@@ -433,10 +501,10 @@ def texel_density(p):
             lambda: bpy.ops.uv.pack_islands(margin=0.002, scale=False, **PACK),
         ])
         layer = value.data.uv_layers[label]
-    after = density(points, uv_triangles(value.data, layer), (size, size))
+    after = density(points, uv_triangles(value.data, layer), size)
     layer.data.foreach_get("uv", uv.ravel())
     low, high = uv.min(axis=0), uv.max(axis=0)
-    return {**info(value), "uv_layer": layer.name, "texture_resolution": size,
+    return {**info(value), "uv_layer": layer.name, "texture_resolution": requested_size,
             "target_px_per_m": target, "density_before": before, "density_after": after,
             "scale_factor": factor, "packed": pack,
             "uv_bounds": {"min": low.tolist(), "max": high.tolist()},
@@ -467,42 +535,50 @@ def loose_parts(mesh):
     return list(groups.values())
 
 
-def farthest(points, limit):
-    chosen = [0]
-    distance = np.linalg.norm(points - points[0], axis=1)
-    while len(chosen) < limit:
-        index = int(distance.argmax())
-        if distance[index] <= 0:
-            break
-        chosen.append(index)
-        distance = np.minimum(distance, np.linalg.norm(points - points[index], axis=1))
-    return points[chosen]
+def covers(mesh, points, tolerance=1e-4):
+    """True when every point is inside or on the mesh's convex faces."""
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    try:
+        bm.normal_update()
+        if not bm.faces:
+            return False
+        center = np.mean([vert.co[:] for vert in bm.verts], axis=0)
+        coords = np.asarray(points, np.float64)
+        for face in bm.faces:
+            normal = np.array(face.normal[:], np.float64)
+            origin = np.array(face.verts[0].co[:], np.float64)
+            if normal @ (center - origin) > 0:
+                normal = -normal
+            if float(((coords - origin) @ normal).max()) > tolerance:
+                return False
+        return True
+    finally:
+        bm.free()
 
 
 def hull(points, limit):
-    for _ in range(2):
-        bm = bmesh.new()
-        try:
-            verts = [bm.verts.new(point) for point in points.tolist()]
-            result = bmesh.ops.convex_hull(bm, input=verts)
-            # Blender 5.2 repeats vertices across these slots.
-            extra = dict.fromkeys(
-                item for key in ("geom_interior", "geom_unused", "geom_holes")
-                for item in result[key] if isinstance(item, bmesh.types.BMVert) and item.is_valid)
-            bmesh.ops.delete(bm, geom=list(extra), context="VERTS")
-            bmesh.ops.delete(bm, geom=[e for e in bm.edges if not e.link_faces], context="EDGES")
-            bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
-            if len(bm.faces) < 4 or not all(e.is_manifold for e in bm.edges):
-                return None
-            kept = np.array([v.co[:] for v in bm.verts])
-            if len(kept) <= limit:
-                mesh = bpy.data.meshes.new("CAVI Hull")
-                bm.to_mesh(mesh)
-                return mesh
-            points = farthest(kept, limit)
-        finally:
-            bm.free()
-    return None
+    """Convex hull of every point, or None when it exceeds the vertex limit.
+
+    Dropping hull vertices would leave source corners outside the shape.
+    """
+    bm = bmesh.new()
+    try:
+        verts = [bm.verts.new(point) for point in points.tolist()]
+        result = bmesh.ops.convex_hull(bm, input=verts)
+        extra = dict.fromkeys(
+            item for key in ("geom_interior", "geom_unused", "geom_holes")
+            for item in result[key] if isinstance(item, bmesh.types.BMVert) and item.is_valid)
+        bmesh.ops.delete(bm, geom=list(extra), context="VERTS")
+        bmesh.ops.delete(bm, geom=[e for e in bm.edges if not e.link_faces], context="EDGES")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        if len(bm.faces) < 4 or not all(e.is_manifold for e in bm.edges) or len(bm.verts) > limit:
+            return None
+        mesh = bpy.data.meshes.new("CAVI Hull")
+        bm.to_mesh(mesh)
+        return mesh
+    finally:
+        bm.free()
 
 
 def box(low, high):
@@ -518,8 +594,21 @@ def box(low, high):
 def sphere(center, radius):
     bm = bmesh.new()
     try:
-        bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=8, radius=max(radius, 1e-4),
-                                  matrix=Matrix.Translation(Vector(center)))
+        bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=8, radius=1.)
+        bm.normal_update()
+        offsets = []
+        for face in bm.faces:
+            normal = face.normal.copy()
+            offset = normal.dot(face.verts[0].co)
+            if offset < 0:
+                offset = -offset
+            offsets.append(offset)
+        inset = min(offsets)
+        if inset <= 0:
+            raise RuntimeError("Sphere has an invalid supporting plane")
+        scale = max(radius, 1e-4) / inset * (1 + 8 * np.finfo(np.float32).eps)
+        bmesh.ops.scale(bm, vec=(scale,)*3, verts=bm.verts)
+        bmesh.ops.translate(bm, vec=Vector(center), verts=bm.verts)
         mesh = bpy.data.meshes.new("CAVI Sphere")
         bm.to_mesh(mesh)
         return mesh
@@ -551,15 +640,21 @@ def collision(p):
             points = co[part]
             low, high = points.min(axis=0), points.max(axis=0)
             fallback = False
-            if shape == "convex":
-                mesh = hull(points, limit)
-                if mesh is None:
-                    mesh, fallback = box(low, high), True
-            elif shape == "box":
-                mesh = box(low, high)
-            else:
+            if shape == "sphere":
                 center = (low + high) / 2
-                mesh = sphere(center, float(np.linalg.norm(points - center, axis=1).max()))
+                radius = float(np.linalg.norm(points - center, axis=1).max())
+                mesh = sphere(center, radius)
+                outside = not covers(mesh, points)
+            else:
+                mesh = hull(points, limit) if shape == "convex" else box(low, high)
+                if mesh is None or not covers(mesh, points):
+                    if mesh is not None:
+                        bpy.data.meshes.remove(mesh)
+                    mesh, fallback = box(low, high), True
+                outside = not covers(mesh, points)
+            if outside:
+                bpy.data.meshes.remove(mesh)
+                raise RuntimeError("Collision shape does not contain the source part")
             label = free_name(f"{prefix}{base}_{index:02}")
             mesh.name = label
             item = bpy.data.objects.new(label, mesh)
@@ -569,7 +664,8 @@ def collision(p):
             item.display_type = "WIRE"
             item.hide_render = True
             report.append({"name": label, "vertices": len(mesh.vertices),
-                           "faces": len(mesh.polygons), "box_fallback": fallback})
+                           "faces": len(mesh.polygons), "box_fallback": fallback,
+                           "contains_source": True})
     except Exception:
         for item in created:
             mesh = item.data
@@ -584,6 +680,32 @@ def collision(p):
 def counts(bm):
     return {"vertices": len(bm.verts), "edges": len(bm.edges), "faces": len(bm.faces),
             "triangles": sum(len(f.verts) - 2 for f in bm.faces)}
+
+
+def delete_fragments(bm):
+    """Delete connected parts holding under FRAGMENT_SHARE of the surface area; return their count."""
+    total = sum(f.calc_area() for f in bm.faces)
+    seen, doomed, count = set(), [], 0
+    for start in bm.verts:
+        if start in seen:
+            continue
+        seen.add(start)
+        part, stack = [start], [start]
+        while stack:
+            vert = stack.pop()
+            for edge in vert.link_edges:
+                other = edge.other_vert(vert)
+                if other not in seen:
+                    seen.add(other)
+                    part.append(other)
+                    stack.append(other)
+        faces = {f for v in part for f in v.link_faces}
+        if faces and total > 0 and sum(f.calc_area() for f in faces) < FRAGMENT_SHARE * total:
+            doomed.extend(part)
+            count += 1
+    if doomed:
+        bmesh.ops.delete(bm, geom=doomed, context="VERTS")
+    return count
 
 
 def cleanup(p):
@@ -602,11 +724,19 @@ def cleanup(p):
     try:
         bm.from_mesh(mesh)
         before = counts(bm)
+        fragments = delete_fragments(bm) if "delete_fragments" in steps else 0
         merged = 0
         if distance > 0:
             count = len(bm.verts)
             bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=distance)
             merged = count - len(bm.verts)
+            # A corner within the distance of its opposite edge leaves a face with no usable
+            # area although no two vertices are close; dissolve it into its neighbours.
+            triangles = all(len(f.verts) == 3 for f in bm.faces)
+            bmesh.ops.dissolve_degenerate(bm, dist=distance, edges=list(bm.edges))
+            split = [f for f in bm.faces if len(f.verts) > 3]
+            if triangles and split:
+                bmesh.ops.triangulate(bm, faces=split, quad_method="BEAUTY", ngon_method="BEAUTY")
         removed = 0
         if loose:
             count = len(bm.verts) + len(bm.edges)
@@ -634,7 +764,8 @@ def cleanup(p):
     mesh.update()
     return {**info(value), "before": before, "after": after,
             "delta": {k: after[k] - before[k] for k in after}, "merged_vertices": merged,
-            "loose_removed": removed, "flipped_faces": flipped, "steps": steps,
+            "loose_removed": removed, "fragments_removed": fragments, "flipped_faces": flipped,
+            "steps": steps,
             "custom_normals_cleared": cleared}
 
 

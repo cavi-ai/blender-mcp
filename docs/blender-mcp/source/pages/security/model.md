@@ -18,6 +18,14 @@ on the same trusted machine and that scene contents are not hostile.
 A process that can read the connection file can issue bridge requests. Protect
 the file and use only trusted local clients.
 
+## Sessions
+
+- `runtime start` launches Blender with factory settings and auto-run of
+  embedded scripts disabled.
+- The extension runs the bridge in your own Blender, where your add-ons share
+  the process and your preferences decide whether opened files may run embedded
+  scripts.
+
 ## Filesystem
 
 - Saves, exports, previews, baked maps and generated assets must resolve inside
@@ -25,7 +33,8 @@ the file and use only trusted local clients.
 - Output files are reserved exclusively before Blender writes them. Existing
   files are never overwritten.
 - Imports must resolve inside the workspace. Sources are copied to a private
-  temporary file and their SHA-256 is checked before Blender reads them.
+  temporary file and their SHA-256 is checked before Blender reads them. A
+  source that changes while it is read is refused.
 - Imported textures must be packed or resolve inside the workspace, depending on
   the format.
 - There is no arbitrary Python tool.

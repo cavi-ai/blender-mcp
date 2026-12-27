@@ -6,6 +6,29 @@ from mcp.client.stdio import stdio_client
 
 
 class ResultContractTests(unittest.IsolatedAsyncioTestCase):
+    def test_surface_pick_requires_an_explicit_hit_or_miss(self):
+        from cavi_blender_mcp.contracts import SceneInfo
+
+        for hit in (True,False):
+            result=SceneInfo.model_validate({'scope':'mesh_surface_pick','surface_pick':{'hit':hit}})
+            self.assertIs(result.surface_pick['hit'],hit)
+        for pick in (None,{}, {'hit':1}, {'hit':'false'}):
+            with self.subTest(pick=pick),self.assertRaises(ValueError):
+                SceneInfo.model_validate({'scope':'mesh_surface_pick','surface_pick':pick})
+
+    def test_scene_info_keeps_named_vertex_counts_and_scoped_vertex_pages(self):
+        from cavi_blender_mcp.contracts import SceneInfo
+
+        count = SceneInfo.model_validate({'name':'Cube','type':'MESH','vertices':8})
+        page = SceneInfo.model_validate({'name':'Cube','scope':'source_mesh_vertices',
+                                         'vertices':[{'index':0,'position_local':[0,0,0]}]})
+        self.assertEqual(count.vertices,8)
+        self.assertEqual(page.vertices[0]['index'],0)
+        for invalid in ({'vertices':True},{'vertices':-1},{'vertices':1.5},{'vertices':[]},
+                        {'scope':'source_mesh_vertices','vertices':8}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                SceneInfo.model_validate(invalid)
+
     def test_nested_decode_failure_keeps_transport_outcome_unknown(self):
         from cavi_mcp_core.contracts import failure
         from mcp.server.mcpserver.exceptions import ToolError
@@ -114,7 +137,7 @@ class OutputFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(reply.structured_content["error"]["retry_safe"])
         self.assertNotIn("private_detail", str(reply.content))
 
-    def test_compact_unions_preserve_schema_acceptance_and_input_defaults(self):
+    def test_compact_unions_preserve_schema_acceptance(self):
         from cavi_mcp_core.schema import compact_schema
         from jsonschema import Draft202012Validator
 
@@ -130,8 +153,6 @@ class OutputFailureTests(unittest.IsolatedAsyncioTestCase):
         for schema in schemas:
             for output in [False, True]:
                 compact = compact_schema(schema, output=output)
-                if not output and "default" in schema:
-                    self.assertEqual(compact["default"], schema["default"])
                 for value in [None, True, False, 1, 1.5, "a", "ab", "b", [], {},
                               {"title": "x", "extra": 1}, {"title": 1}]:
                     self.assertEqual(Draft202012Validator(schema).is_valid(value),

@@ -59,6 +59,36 @@ class BakeSurfaceTests(unittest.TestCase):
             "path": "lightmap.png", "resolution": 1024, "samples": 4,
             "margin": 4, "uv_layer": None, "isolate": True, "bit_depth": 16}))
 
+    def test_vertex_color_projects_from_required_high_sources(self):
+        calls = self.capture()
+        asyncio.run(server.bake("vertex_color", "Low", "color.png", high=["High"],
+                                lease_id="L"))
+        self.assertEqual(self.inner(calls)[0], ("bake_png", {
+            "lease_id": "L", "map": "vertex_color", "name": "Low", "path": "color.png",
+            "high": ["High"], "resolution": 1024, "samples": 16, "margin": 4,
+            "cage_extrusion": .01, "max_ray_distance": .1, "uv_layer": None,
+            "isolate": True, "bit_depth": 16}))
+        for arguments, message in [
+            ({"map": "vertex_color", "name": "Low", "path": "c.png"}, "high is required for action"),
+            ({"map": "vertex_color", "name": "Low", "path": "c.png", "high": ["High"],
+              "normal_space": "object"}, "Not valid for action=\\w+:\\snormal_space"),
+        ]:
+            with self.subTest(message=message), self.assertRaisesRegex(Exception, message):
+                asyncio.run(server.mcp.call_tool("bake", arguments))
+        self.assertEqual(len(calls), 1)
+
+    def test_vertex_orm_projects_from_required_high_sources(self):
+        calls = self.capture()
+        with self.assertRaisesRegex(Exception, "high is required for action"):
+            asyncio.run(server.mcp.call_tool("bake", {"map": "vertex_orm", "name": "Low",
+                                                      "path": "orm.png"}))
+        asyncio.run(server.bake("vertex_orm", "Low", "orm.png", high=["High"], lease_id="L"))
+        self.assertEqual(self.inner(calls), [("bake_png", {
+            "lease_id": "L", "map": "vertex_orm", "name": "Low", "path": "orm.png",
+            "high": ["High"], "resolution": 1024, "samples": 16, "margin": 4,
+            "cage_extrusion": .01, "max_ray_distance": .1, "uv_layer": None,
+            "isolate": True, "bit_depth": 16})])
+
     def test_explicit_output_precision_reaches_the_owned_operation(self):
         calls = self.capture()
         for depth in (8, 16):
@@ -78,11 +108,11 @@ class BakeSurfaceTests(unittest.TestCase):
         calls = self.capture()
         for arguments, message in [
             ({"map": "curvature", "name": "Low", "path": "c.png", "high": ["High"]},
-             "does not accept: high"),
+             "Not valid for action=\\w+:\\shigh"),
             ({"map": "lightmap", "name": "Low", "path": "l.png",
-             "cage_extrusion": 0.1}, "does not accept: cage_extrusion"),
+             "cage_extrusion": 0.1}, "Not valid for action=\\w+:\\scage_extrusion"),
             ({"map": "curvature", "name": "Low", "path": "c.png",
-             "normal_space": "object"}, "does not accept: normal_space"),
+             "normal_space": "object"}, "Not valid for action=\\w+:\\snormal_space"),
         ]:
             with self.subTest(message=message), self.assertRaisesRegex(Exception, message):
                 asyncio.run(server.mcp.call_tool("bake", arguments))
@@ -92,7 +122,7 @@ class BakeSurfaceTests(unittest.TestCase):
         calls = self.capture()
         for arguments, message in [
             ({"map": "ao", "name": "Low", "path": "a.png", "normal_space": "tangent"},
-             "does not accept: normal_space"),
+             "Not valid for action=\\w+:\\snormal_space"),
             ({"map": "normal", "name": "Low", "path": "a.png", "resolution": 32},
              "validation"),
             ({"map": "ao", "name": "Low", "path": "a.png", "samples": 0},

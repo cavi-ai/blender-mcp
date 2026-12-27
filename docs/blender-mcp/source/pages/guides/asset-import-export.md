@@ -1,6 +1,6 @@
 # Import and export assets
 
-`asset_io` moves assets in or out of the Blender session. Import, export and save
+`asset_io` moves assets in or out of the Blender session. Import, export, save and open
 need a `lease_id`. Generation does not.
 
 ## Import
@@ -14,8 +14,8 @@ need a `lease_id`. Generation does not.
 }
 ```
 
-The suffix selects the importer: `.glb`, `.fbx`, `.obj`, `.usd`, `.usda` or
-`.usdc`.
+The suffix selects the importer: `.glb`, `.fbx`, `.obj`, `.usd`, `.usda`,
+`.usdc`, `.stl`, `.ply`, `.abc` or `.vdb`.
 
 Imports:
 
@@ -32,9 +32,13 @@ Imports:
 | FBX | Static, skinned, animated, ASCII or binary | Shape keys, cameras, lights, external textures |
 | OBJ | Static mesh and materials | External or missing MTL/textures |
 | USD | Static, materials, armatures, skinned meshes | Animation clips, blendshapes, cameras, lights, external texture paths |
+| STL | ASCII or binary triangles, Z up | Empty files, more than 500,000 triangles |
+| PLY | ASCII or binary meshes with vertex colors, Z up | Point clouds, more than 500,000 vertices or faces |
+| Alembic | Ogawa meshes at the current frame; cache readers are removed | HDF5 archives, curves, cameras, lights |
+| OpenVDB | One volume object from a workspace `.vdb` of at most 32 MiB | Any other bytes, files with no grids |
 
 Textures must be packed or resolve inside the workspace, depending on the
-format. Source files are capped at 64 MiB.
+format. Source files are capped at `CAVI_BLENDER_SOURCE_MAX_BYTES` (default 64 MiB).
 
 ## Export
 
@@ -50,7 +54,11 @@ format. Source files are capped at 64 MiB.
 }
 ```
 
-Formats are `.fbx`, `.glb`, `.usd`, `.usda` and `.usdc`.
+Formats are `.fbx`, `.glb`, `.usd`, `.usda`, `.usdc`, `.obj`, `.stl`, `.ply`
+and `.abc`. OBJ, STL, PLY and Alembic write the evaluated meshes as static
+geometry and take only `names` and, for Alembic, `include_empties`. OBJ also
+writes `<stem>.mtl` and refuses an existing one. STL and PLY are binary and Z up;
+Alembic writes the current frame.
 
 - `lods=true` adds every `<base>_LODn` sibling.
 - `collision=true` adds `UCX_`, `UBX_` or `USP_` objects.
@@ -61,10 +69,18 @@ Formats are `.fbx`, `.glb`, `.usd`, `.usda` and `.usdc`.
 - `animations=true` applies to FBX, GLB and USD. It includes the armatures of the
   named skinned meshes and exports every linked action. GLB and USD also export
   shape-key actions. It refuses LODs, collision, instances and pair baking.
+- `deform_only=true` with `animations=true` writes only the deform bones that
+  carry the skin. GLB keeps just the deform bones; FBX and USD also keep the
+  non-deform bones above them in the hierarchy. A generated Rigify `basic_human`
+  rig exports 35 bones to GLB and 56 to FBX or USD instead of 222.
 - `textures=true` applies to FBX and USD. It copies used images into a new
   `<stem>.fbm` directory beside the export and returns a texture receipt. An
   existing sidecar directory is refused. USD writes relative texture paths. GLB
   embeds packed textures.
+- `triangulate=true` converts faces to triangles on temporary FBX exporter
+  meshes. It supports static, animated and assembly exports, including named
+  UV maps, while retaining source topology. It defaults to false and does not
+  apply to other formats or `bake_pair` exports.
 - GLB and USD exports include shape keys/morph targets and shape-key animation.
   FBX shape-key animation remains out of scope.
 
@@ -124,6 +140,29 @@ name-matched baking in tools such as Substance Designer, then restored.
 
 `save` writes a new `.blend` inside the workspace and does not overwrite an
 existing file.
+
+## Open a saved project
+
+```json
+{"action":"open","path":"projects/scene.blend","expected_sha256":"<source-sha256>","lease_id":"<lease_id>"}
+```
+
+`open` loads an existing workspace `.blend` into the connected Blender process.
+The optional `expected_sha256` checks its saved bytes before loading; the result
+reports the loaded path, SHA-256, byte count and project ID. Opening the same
+clean source returns `opened=false` without reloading.
+
+Unsaved Blender edits, tracked MCP mutations, an unknown current saved-source
+identity or a current source changed on disk prevent loading. Save the current
+work to a new `.blend` first. Tracking is conservative after failed mutations;
+successful exports and texture bakes do not mark the source as edited. Direct
+scripts and human edits outside the MCP still depend on Blender's own dirty flag.
+
+Loading disables embedded scripts and keeps the existing UI layout. The bridge
+and lease binding survive a successful load. Inspect ownership and source state
+afterward; loading does not extend the lease expiry. A failure after loading
+begins has an uncertain outcome: inspect the current session before proceeding,
+and do not replay the open automatically.
 
 ## Generate
 

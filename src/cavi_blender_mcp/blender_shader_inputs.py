@@ -85,20 +85,33 @@ def owners(tree):
 def socket_report(socket):
     prop = socket.bl_rna.properties.get('default_value')
     return {'identifier': socket.identifier, 'name': socket.name, 'type': socket.type,
+        'enabled': socket.enabled, 'unavailable': socket.is_unavailable,
+        'multi_input': socket.is_multi_input,
         'editable': editable(socket), 'linked': socket.is_linked,
         'value': encode(socket.default_value) if editable(socket) else None,
         'minimum': getattr(prop, 'hard_min', None), 'maximum': getattr(prop, 'hard_max', None)}
 
 
 def node_report(node):
-    report = {'name': node.name, 'type': node.type,
+    from .blender_shader_nodes import control_schema
+
+    schema=control_schema(type(node),node)
+    report = {'name': node.name, 'type': node.type, 'bl_idname':node.bl_idname,
+              'settings':{key:getattr(node,key) for key in schema},'control_schema':schema,
               'inputs': [socket_report(s) for s in node.inputs],
               'outputs': [socket_report(s) for s in node.outputs]}
-    for name in ['uv_map', 'from_instancer', 'vector_type', 'projection', 'extension']:
+    for name in ['uv_map', 'from_instancer', 'vector_type', 'projection', 'extension', 'is_active_output']:
         if hasattr(node, name):
             report[name] = getattr(node, name)
     if node.type == 'GROUP' and node.node_tree:
+        from .blender_shader_groups import interface_report
+
         report['group'] = node.node_tree.name
+        report['group_interface']=interface_report(node.node_tree)
+    if isinstance(getattr(node,'color_ramp',None),bpy.types.ColorRamp):
+        from .blender_shader_ramps import control_schema, read
+
+        report['color_ramp']={**read(node.color_ramp),'control_schema':control_schema(node.color_ramp)}
     if hasattr(node, 'image') and node.image:
         image = node.image
         report['image'] = {'name': image.name, 'source': image.source, 'path': image.filepath,
@@ -133,8 +146,11 @@ def inspect(params):
         'affected_material_total': len(users), 'affected_materials_truncated': len(users) > 1000,
         'nodes': [node_report(n) for n in page], 'total': len(nodes), 'offset': offset, 'limit': limit,
         'links': [{'from_node': l.from_node.name, 'from_socket': l.from_socket.identifier,
-                   'to_node': l.to_node.name, 'to_socket': l.to_socket.identifier}
-                  for l in tree.links if l.from_node in selected or l.to_node in selected] if tree else [],
+                   'to_node': l.to_node.name, 'to_socket': l.to_socket.identifier,
+                   'valid': l.is_valid, 'muted': l.is_muted}
+                  for l in sorted(tree.links,key=lambda l:(l.to_node.name,l.to_socket.identifier,
+                                                          l.from_node.name,l.from_socket.identifier))
+                  if l.from_node in selected or l.to_node in selected] if tree else [],
         'link_scope': 'touching_returned_nodes'}
 
 

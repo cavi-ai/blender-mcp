@@ -9,8 +9,9 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-from .blender_bridge import new_name, number, obj, vector
 from .blender_geometry import MAX_TRIANGLES, triangle_count
+from .blender_lookup import new_name, number, obj, vector
+from .terrain_field import noise, prefilter, sample
 from .textures import read_image
 
 MAX_TERRAIN_RESOLUTION = 501
@@ -31,43 +32,6 @@ def integer(value, low, high, label):
     return value
 
 
-def smoothstep(value):
-    return value * value * (3 - 2 * value)
-
-
-def sample(grid, resolution):
-    height, width = grid.shape
-    x = np.linspace(0, width - 1, resolution)
-    y = np.linspace(0, height - 1, resolution)
-    x0 = np.floor(x).astype(np.int64)
-    y0 = np.floor(y).astype(np.int64)
-    x1 = np.minimum(x0 + 1, width - 1)
-    y1 = np.minimum(y0 + 1, height - 1)
-    tx = smoothstep(x - x0)
-    ty = smoothstep(y - y0)
-    top = grid[np.ix_(y0, x0)] * (1 - tx) + grid[np.ix_(y0, x1)] * tx
-    bottom = grid[np.ix_(y1, x0)] * (1 - tx) + grid[np.ix_(y1, x1)] * tx
-    return top * (1 - ty)[:, None] + bottom * ty[:, None]
-
-
-def noise(resolution, seed, octaves, frequency):
-    rng = np.random.default_rng(seed)
-    total = np.zeros((resolution, resolution), np.float64)
-    amplitude, weight = 1.0, 0.0
-    for octave in range(octaves):
-        # A lattice finer than the output grid only adds memory, not detail.
-        cells = min(max(2, round(frequency * 2 ** octave)), max(2, resolution - 1))
-        lattice = rng.random((cells + 1, cells + 1))
-        total += amplitude * sample(lattice, resolution)
-        weight += amplitude
-        amplitude *= 0.5
-    total /= weight
-    low, high = float(total.min()), float(total.max())
-    if high - low < 1e-9:
-        return np.zeros_like(total)
-    return (total - low) / (high - low)
-
-
 def height_image(workspace, name, resolution):
     receipt, payload = read_image(workspace, name)
     with tempfile.TemporaryDirectory(prefix=".cavi-height-", dir=workspace) as folder:
@@ -84,7 +48,7 @@ def height_image(workspace, name, resolution):
             bpy.data.images.remove(image)
     grid = pixels.reshape(height, width, 4)
     luminance = (0.2126 * grid[:, :, 0] + 0.7152 * grid[:, :, 1] + 0.0722 * grid[:, :, 2])
-    return sample(luminance, resolution), receipt
+    return sample(prefilter(luminance, resolution), resolution, ease=lambda t: t), receipt
 
 
 def mesh_data(resolution, size, height, values):
