@@ -82,9 +82,20 @@ class PinGuardTests(unittest.TestCase):
         self.assertIn("::error file=vendor/core::", result.stdout)
 
     def test_consumer_pin_is_never_changed(self):
+        workflow = ".github/workflows/checks.yml"
+        (self.repo / workflow).write_text(
+            "jobs:\n"
+            "  pin-consumers:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - uses: actions/checkout@v7\n"
+            "        with:\n"
+            "          repository: example-org/consumer\n"
+        )
+        self.git("commit", "-qam", "seed consumer pin")
+        self.base = self.git("rev-parse", "HEAD")
         result = self.pull_request(lambda: self.edit(
-            ".github/workflows/checks.yml", "repository: cavi-ai/game-art-pipeline",
-            "repository: cavi-ai/other"))
+            workflow, "repository: example-org/consumer", "repository: example-org/other"))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("changes the pin-consumers job", result.stdout)
 
