@@ -58,6 +58,13 @@ try:
     still = render(path="still.png", frame=2, end_frame=None)
     assert "frames" not in still and still["camera_projection"]["available"], still
     assert still["sha256"] == frames[1]["sha256"], still
+    for item in [*frames, still]:
+        png = Path(item["path"]).read_bytes()
+        assert item["sha256"] == hashlib.sha256(png).hexdigest(), item
+        assert b"tEXtFrame\0" in png and b"tEXtCamera\0" in png, item
+        for key in (b"Date", b"RenderTime", b"cycles.ViewLayer.total_time",
+                    b"cycles.ViewLayer.render_time", b"cycles.ViewLayer.synchronization_time"):
+            assert b"tEXt" + key + b"\0" not in png, (item["path"], key)
     (root / "clash_0002.png").write_bytes(b"taken")
     refused("Refusing to overwrite", path="clash.png")
     assert not (root / "clash_0001.png").exists() and not (root / "clash_0003.png").exists()

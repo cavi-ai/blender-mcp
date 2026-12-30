@@ -3,6 +3,9 @@
 import hashlib
 import json
 import math
+import mmap
+import struct
+import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -216,6 +219,39 @@ def configure(scene, spec, camera_object):
     scene['cavi_render_definition'] = json.dumps(spec, sort_keys=True)
 
 
+def omit_png_render_metadata(path):
+    """Remove per-run statistics without re-encoding pixels or other PNG chunks."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.cavi-render-', delete_on_close=False) as output:
+        with (path.open('rb') as source,
+              mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as png,
+              memoryview(png) as data):
+            if png[:8] != b'\x89PNG\r\n\x1a\n':
+                raise RuntimeError('Blender did not produce a PNG')
+            offset = 8
+            copy_from = 0
+            while offset < len(png):
+                if len(png) - offset < 12:
+                    raise RuntimeError('Blender produced a truncated PNG chunk')
+                size, kind = struct.unpack_from('>I4s', png, offset)
+                end = offset + 12 + size
+                if end > len(png):
+                    raise RuntimeError('Blender produced a truncated PNG chunk')
+                if kind in (b'tEXt', b'zTXt', b'iTXt'):
+                    # PNG text keywords are at most 79 bytes before the NUL separator.
+                    key = png[offset+8:min(offset+88, end-4)].split(b'\0', 1)[0]
+                    cycles_timing = key.startswith(b'cycles.') and key.endswith(
+                        (b'.total_time', b'.render_time', b'.synchronization_time'))
+                    if key in (b'Date', b'RenderTime', b'Memory') or cycles_timing:
+                        output.write(data[copy_from:offset])
+                        copy_from = end
+                offset = end
+            if not copy_from:
+                return
+            output.write(data[copy_from:])
+        output.close()
+        Path(output.name).replace(path)
+
+
 def render_frames(spec, scene, camera_object, frames, suffixes, started):
     base = Path(spec['path'])
     digits = max(4, len(str(frames[-1])))
@@ -230,6 +266,8 @@ def render_frames(spec, scene, camera_object, frames, suffixes, started):
             scene.render.filepath = str(path)
             if 'FINISHED' not in bpy.ops.render.render(write_still=True):
                 raise RuntimeError(f'Scene render did not finish at frame {frame}')
+            if spec['file_format'] == 'png':
+                omit_png_render_metadata(path)
     elapsed = time.monotonic()-started
     records = []
     for frame, path in zip(frames, paths, strict=True):
@@ -295,6 +333,8 @@ def render(spec):
         after_geometry=capture()
         if geometry_identity.get('available') and after_geometry.get('sha256')!=geometry_identity['sha256']:
             geometry_identity={'available':False,'reason':'Scene geometry changed during render'}
+        if spec['file_format'] == 'png':
+            omit_png_render_metadata(path)
     elapsed = time.monotonic()-started
     with path.open('rb') as stream:
         sha256=hashlib.file_digest(stream,'sha256').hexdigest()
