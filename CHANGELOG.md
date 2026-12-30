@@ -7,6 +7,10 @@ adds its lines under Unreleased and never edits a version.
 
 ## Unreleased
 
+### Changed
+
+- `trellis2-mlx` `fast` and `high` keep up to 500,000 faces, the same as `default`.
+
 ## 0.62.0 - 2026-12-26
 
 ### Added

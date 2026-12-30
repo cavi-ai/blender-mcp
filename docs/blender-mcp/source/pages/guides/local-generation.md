@@ -147,14 +147,16 @@ minutes and peaks near 18 GB of memory.
 
 `quality="fast"` trades detail for time on the two MLX providers.
 `triposg-mlx` then runs 25 steps on a 256³ grid with the adaptive denoiser
-cache, and `trellis2-mlx` runs 6 steps at resolution 512 with at most 166,666
-faces. `quality="default"`
+cache, and `trellis2-mlx` runs 6 steps at resolution 512. `quality="default"`
 is the setting described above. The other providers refuse `fast`.
 `quality="high"` runs `trellis2-mlx` at resolution 1024 with the checkpoint's
-own sampler steps and at most 166,666 faces. Textured output can store three
-positions per face, so the server checks the generated GLB against Blender's
-import limits before publishing it. `high` needs mlx-agent 0.17.0 or newer, and
-one run takes about 32 minutes. The other providers refuse it.
+own sampler steps. `high` needs mlx-agent 0.17.0 or newer, and one run takes
+about 32 minutes. The other providers refuse it.
+
+For TRELLIS.2 `fast` and `high`, the server checks the generated GLB against
+Blender's import limits before publishing it. Textured meshes at the full
+500,000-face budget need the mlx-agent exporter that
+[shares vertices across faces](https://github.com/cavi-ai/mlx-agent/pull/300).
 
 While a generation or panorama runs, the server sends a progress notification
 every 30 seconds to clients that asked for progress, so a long run does not look
