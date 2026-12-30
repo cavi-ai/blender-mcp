@@ -376,7 +376,7 @@ def generate(workspace, image, path, resolution=None, quality=None, views=None, 
             raise RuntimeError("Reconstruction did not produce a GLB")
         if size > limit:
             raise RuntimeError(f"Reconstruction GLB is {size} bytes; maximum is {limit} bytes")
-        if quality == "high":
+        if provider == "trellis2-mlx" and quality in ("fast", "high"):
             try:
                 inspect_glb(temporary, generated.name, limit=limit)
             except ValueError as exc:

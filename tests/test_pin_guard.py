@@ -5,7 +5,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from itertools import takewhile
 from pathlib import Path
+from textwrap import dedent
+
+from scripts.pin_guard import job
 
 ROOT = Path(__file__).resolve().parents[1]
 COPIED = ("scripts/pin_guard.py", ".github/workflows/checks.yml", "pyproject.toml", "uv.lock",
@@ -55,8 +59,10 @@ class PinGuardTests(unittest.TestCase):
         self.git("add", "-A", "--", ".", ":(exclude)vendor")
         self.git("commit", "-q", "-m", "change")
         workflow = (ROOT / ".github/workflows/checks.yml").read_text()
-        block = workflow.split("  pin-guard:\n", 1)[1].split("        run: |\n", 1)[1]
-        script = "\n".join(line[10:] for line in block.split("\n\n  python:", 1)[0].splitlines())
+        guard = job(workflow, "pin-guard")
+        self.assertIsNotNone(guard)
+        body = guard[guard.index("        run: |") + 1:]
+        script = dedent("\n".join(takewhile(lambda line: not line.strip() or line.startswith("          "), body)))
         runner = self.root / "runner"
         runner.mkdir(exist_ok=True)
         head = self.git("rev-parse", "HEAD")
