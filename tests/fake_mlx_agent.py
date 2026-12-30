@@ -46,7 +46,7 @@ tier = TIERS[trellis, quality]
 # The built-in defaults each run must send; FAKE_AGENT_EXPECT names configured values instead.
 expected = {
     "steps": tier[0], "resolution": tier[1], "denoiser_cache": tier[2], "seed": 42,
-    "max_faces": None if quality == "high" else (166666 if trellis and quality == "fast" else 500000),
+    "max_faces": 500000,
     "timeout": 3000 if quality == "high" else 600,
     **json.loads(os.environ.get("FAKE_AGENT_EXPECT", "{}")),
 }
@@ -111,17 +111,20 @@ if mode != "missing":
     if mode == "empty":
         out.write_bytes(b"")
     elif quality == "high":
-        # An expanded mesh stores three positions per face, just like atlas export.
+        # An indexed mesh shares its vertices between faces.
         faces = arguments.max_faces
-        exported_faces = 166_667 if mode == "over_budget_glb" else faces
-        binary = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0) * exported_faces
+        vertices = 500_001 if mode == "over_budget_glb" else faces // 2
+        positions = (struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0) * (vertices // 3 + 1))[:12 * vertices]
+        binary = positions + bytes(12 * faces)
         document = {
             "asset": {"version": "2.0"},
             "buffers": [{"byteLength": len(binary)}],
-            "bufferViews": [{"buffer": 0, "byteLength": len(binary)}],
-            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3 * exported_faces,
-                           "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}],
-            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+            "bufferViews": [{"buffer": 0, "byteLength": len(positions)},
+                            {"buffer": 0, "byteOffset": len(positions), "byteLength": 12 * faces}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": vertices,
+                           "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+                          {"bufferView": 1, "componentType": 5125, "count": 3 * faces, "type": "SCALAR"}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
             "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}], "scene": 0,
         }
         write_glb(out, document, binary)

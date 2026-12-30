@@ -620,17 +620,17 @@ class Trellis2MlxTests(TripoSGMlxTests):
 
     def test_fast_draft_applies_and_enforces_face_cap(self):
         result = self.generate(quality="fast", FAKE_AGENT_QUALITY="fast")
-        self.assertEqual(result["faces"], 166656)
+        self.assertEqual(result["faces"], 499_990)
         (self.work / "mesh.glb").unlink()
-        with self.assertRaisesRegex(RuntimeError, "166666 faces"):
+        with self.assertRaisesRegex(RuntimeError, "500000 faces"):
             self.generate("oversized", quality="fast", FAKE_AGENT_QUALITY="fast")
         self.assert_nothing_published()
 
     def test_high_quality(self):
         result = self.generate(quality="high", FAKE_AGENT_QUALITY="high")
-        self.assertEqual((result["quality"], result["faces"]), ("high", 166_666))
+        self.assertEqual((result["quality"], result["faces"]), ("high", 500_000))
         imported = inspect_glb(self.work, "mesh.glb")
-        self.assertEqual((imported["vertices"], imported["triangles"]), (499_998, 166_666))
+        self.assertEqual((imported["vertices"], imported["triangles"]), (250_000, 500_000))
 
     def test_configured_values_reach_the_agent(self):
         # A tier's own variable wins over the provider-wide one.

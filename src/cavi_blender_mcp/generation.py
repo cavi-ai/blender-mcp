@@ -21,8 +21,6 @@ from .paths import destination
 # Keep one inode per workspace so opening and locking always target the same file.
 LOCK = ".cavi-generation.lock"
 CANCEL_POLL_SECONDS = 0.25
-# Atlas export duplicates each triangle corner.
-ATLAS_MAX_FACES = min(180_000, MAX_GEOMETRY // 3)
 # Built-in defaults. Each named value is read from CAVI_<PROVIDER>_<QUALITY>_<NAME>, then CAVI_<PROVIDER>_<NAME>;
 # a mapping holds one default per quality tier.
 PROVIDERS = {
@@ -65,7 +63,7 @@ PROVIDERS = {
         "model": "TRELLIS.2",
         "frame": "trellis2_frame.py",
         "seed": 42,
-        "max_faces": {"default": MAX_GEOMETRY, "fast": ATLAS_MAX_FACES, "high": ATLAS_MAX_FACES},
+        "max_faces": MAX_GEOMETRY,
         # Steps None keeps the converted checkpoint's sampler steps and guidance.
         "quality": {
             "default": {"steps": None, "resolution": 512},
